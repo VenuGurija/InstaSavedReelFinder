@@ -2,7 +2,7 @@
 
 Save public Instagram reels and find them later in plain English. Built in phases.
 
-**Phase 3 (current):** web app, folders, the worker that reads reels, and plain-English search.
+**Phase 4 (current):** web app, folders you can edit, the worker that reads reels, and plain-English search.
 
 ## Setup
 Needs Node 24+, [uv](https://docs.astral.sh/uv/), ffmpeg on PATH, and Docker Desktop.
@@ -24,7 +24,8 @@ npm run analyze -- --fetch-only <link>   # tests downloading only, without OpenA
 **Ports:** the web app uses 3000, or the next free port. Pages and backend share that one port.
 Docker gives the database a free port of its own.
 
-**If a reel fails,** it is retried on the next runs, 3 times in total, then shows "Couldn't read".
+**If a reel fails,** it is retried on the next runs, 3 times in total, then shows "Couldn't read". You can then
+paste its caption or upload the video, and it is read from that instead.
 When started from the app, the worker writes to `worker.log`. If all downloads start failing, raise the
 yt-dlp version in `requirements.txt` and run `npm run setup`; Instagram changes often.
 

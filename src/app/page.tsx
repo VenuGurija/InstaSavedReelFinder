@@ -2,6 +2,7 @@ import { asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import Link from "next/link";
 import { AddLink } from "../components/add-link";
 import { AutoRefresh } from "../components/auto-refresh";
+import { DeleteReel, SupplyManually } from "../components/manage";
 import { ReadNow } from "../components/read-now";
 import { db } from "../db";
 import { folders, reels } from "../db/schema";
@@ -18,7 +19,7 @@ export default async function Home() {
         id: folders.id,
         name: folders.name,
         total: count(reels.id),
-        covers: sql<number[]>`(array_agg(${reels.id} order by ${reels.processedAt} desc))[1:4]`,
+        covers: sql<number[]>`coalesce((array_agg(${reels.id} order by ${reels.processedAt} desc) filter (where ${reels.thumbnail} is not null))[1:4], '{}')`,
       })
       .from(folders)
       .innerJoin(reels, eq(reels.folderId, folders.id))
@@ -54,12 +55,16 @@ export default async function Home() {
                     <p>{reel.error}</p>
                   </details>
                 )}
-                {reel.status === "needs_help" && (
-                  <form action={retryReel}>
-                    <input type="hidden" name="id" value={reel.id} />
-                    <button type="submit">Try again</button>
-                  </form>
-                )}
+                {(reel.status === "needs_help" || (reel.status === "pending" && reel.error)) && <SupplyManually id={reel.id} />}
+                <div className="row-actions">
+                  {reel.status === "needs_help" && (
+                    <form action={retryReel}>
+                      <input type="hidden" name="id" value={reel.id} />
+                      <button type="submit">Try again</button>
+                    </form>
+                  )}
+                  {reel.status !== "processing" && <DeleteReel id={reel.id} />}
+                </div>
               </li>
             ))}
           </ul>

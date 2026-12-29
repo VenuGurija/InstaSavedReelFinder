@@ -1,5 +1,5 @@
 import {
-  customType, index, integer, pgEnum, pgTable, real, serial, text, timestamp, vector,
+  boolean, customType, index, integer, pgEnum, pgTable, real, serial, text, timestamp, vector,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -23,6 +23,11 @@ export const reels = pgTable(
     attempts: integer().notNull().default(0),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     folderId: integer("folder_id").references(() => folders.id, { onDelete: "set null" }),
+    /** True once the owner chose the folder; the worker then never changes it. */
+    folderLocked: boolean("folder_locked").notNull().default(false),
+    /** Text and video supplied by the owner when Instagram blocked the reel. Cleared after processing. */
+    manualText: text("manual_text"),
+    manualVideo: bytea("manual_video"),
     title: text(),
     summary: text(),
     tags: text().array().notNull().default([]),

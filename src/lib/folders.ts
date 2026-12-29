@@ -1,4 +1,5 @@
 const MAX_WORDS = 3;
+const MAX_LENGTH = 40;
 
 /** Tidies a folder name and enforces the 3-word limit. */
 export function cleanFolderName(name: string): string {
@@ -8,9 +9,22 @@ export function cleanFolderName(name: string): string {
   return words.join(" ") || "Other";
 }
 
+/** Checks a name typed by the owner. Unlike AI suggestions, it is never silently shortened. */
+export function checkFolderName(input: string): { name: string } | { problem: string } {
+  const name = input.trim().replace(/\s+/g, " ");
+  if (!/[\p{L}\p{N}]/u.test(name)) return { problem: "Enter a folder name." };
+  if (name.split(" ").length > MAX_WORDS) return { problem: `Use at most ${MAX_WORDS} words.` };
+  if (name.length > MAX_LENGTH) return { problem: `Use at most ${MAX_LENGTH} characters.` };
+  return { name };
+}
+
+const key = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** True when two names differ only in case, spacing or punctuation. */
+export const sameFolder = (a: string, b: string): boolean => key(a) === key(b);
+
 /** Uses an existing folder when only case, spacing or punctuation differs. */
 export function resolveFolder(suggested: string, existing: string[]): string {
-  const key = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "");
   const cleaned = cleanFolderName(suggested);
-  return existing.find((name) => key(name) === key(cleaned)) ?? cleaned;
+  return existing.find((name) => sameFolder(name, cleaned)) ?? cleaned;
 }

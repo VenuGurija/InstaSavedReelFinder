@@ -1,25 +1,32 @@
 "use client";
 
 import { useActionState } from "react";
-import { saveLink } from "../app/actions";
+import { saveLinks } from "../app/actions";
 
 export function AddLink() {
-  const [result, action, saving] = useActionState(saveLink, null);
+  const [result, action, saving] = useActionState(saveLinks, null);
   return (
     <form action={action} className="add">
-      <label htmlFor="link">Instagram reel link</label>
+      <label htmlFor="links">Instagram reel links</label>
       <div className="add-row">
-        <input
-          id="link"
-          name="link"
-          type="text"
-          inputMode="url"
+        <textarea
+          id="links"
+          name="links"
+          rows={1}
           autoComplete="off"
+          spellCheck={false}
           required
-          placeholder="https://www.instagram.com/reel/..."
+          placeholder="Paste one link, or several at once"
           aria-describedby="link-result"
+          onKeyDown={(event) => {
+            // Enter saves, as in a normal input. Shift+Enter adds a line.
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
-        <button type="submit" className="primary" disabled={saving}>{saving ? "Saving..." : "Save reel"}</button>
+        <button type="submit" className="primary" disabled={saving}>{saving ? "Saving..." : "Save"}</button>
       </div>
       <p id="link-result" role="status" className={result && !result.ok ? "note bad" : "note"}>{result?.message}</p>
     </form>

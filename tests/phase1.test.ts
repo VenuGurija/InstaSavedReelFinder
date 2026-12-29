@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanFolderName, resolveFolder } from "../src/lib/folders";
+import { checkFolderName, cleanFolderName, resolveFolder } from "../src/lib/folders";
 import { fetchReel } from "../src/lib/instagram";
 import { parseDescription, pickStreams, wholeFileUrl } from "../src/lib/instagram/browser";
-import { parseReelUrl } from "../src/lib/instagram/url";
+import { parseReelUrl, splitLinks } from "../src/lib/instagram/url";
 import { extractMedia } from "../src/lib/media";
 import { run } from "../src/lib/run";
 
@@ -32,7 +32,16 @@ describe("parseReelUrl", () => {
   ])("rejects %s", (link) => expect(parseReelUrl(link)).toBeNull());
 });
 
+it("splits pasted links and drops repeats", () => {
+  expect(splitLinks(" a\nb, c\r\n\n a ")).toEqual(["a", "b", "c"]);
+  expect(splitLinks("  \n")).toEqual([]);
+});
+
 describe("folders", () => {
+  it.each([["  Claude   Animation ", { name: "Claude Animation" }], ["R&D", { name: "R&D" }]])("accepts %j", (input, expected) =>
+    expect(checkFolderName(input)).toEqual(expected));
+  it.each(["", " -- ", "one two three four", "x".repeat(41)])("rejects %j", (input) =>
+    expect(checkFolderName(input)).toHaveProperty("problem"));
   it.each([
     ["Animation With Claude Code Tips", "Animation With Claude"],
     ["Tips for the kitchen", "Tips"],

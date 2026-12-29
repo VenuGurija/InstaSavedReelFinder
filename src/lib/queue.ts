@@ -3,7 +3,8 @@ import type { Db } from "../db";
 import { folders, reels, type Reel } from "../db/schema";
 import { resolveFolder } from "./folders";
 import type { ReelRef } from "./instagram/url";
-import type { ProcessedReel } from "./process-reel";
+import { lockFolders, type Tx } from "./library";
+import type { ManualInput, ProcessedReel } from "./process-reel";
 
 export const MAX_ATTEMPTS = 3;
 const CLAIM_EXPIRES = sql`now() - interval '15 minutes'`;
@@ -38,18 +39,32 @@ export async function claimNext(db: Db, skip: number[] = []): Promise<Reel | und
   return claimed;
 }
 
+async function folderFor(tx: Tx, suggested: string): Promise<number> {
+  const existing = (await tx.select({ name: folders.name }).from(folders)).map((f) => f.name);
+  const name = resolveFolder(suggested, existing);
+  await tx.insert(folders).values({ name }).onConflictDoNothing();
+  const [folder] = await tx.select({ id: folders.id }).from(folders).where(eq(folders.name, name));
+  return folder!.id;
+}
+
 async function saveResult(db: Db, id: number, result: ProcessedReel): Promise<void> {
   await db.transaction(async (tx) => {
-    const existing = (await tx.select({ name: folders.name }).from(folders)).map((f) => f.name);
-    const name = resolveFolder(result.folder, existing);
-    await tx.insert(folders).values({ name }).onConflictDoNothing();
-    const [folder] = await tx.select({ id: folders.id }).from(folders).where(eq(folders.name, name));
+    await lockFolders(tx);
+    const [current] = await tx
+      .select({ locked: reels.folderLocked, folderId: reels.folderId })
+      .from(reels)
+      .where(eq(reels.id, id));
+    if (!current) return; // Deleted by the owner while it was being read.
+    let folderId = current.locked ? current.folderId : null;
+    if (folderId === null) folderId = await folderFor(tx, result.folder);
     await tx
       .update(reels)
       .set({
         status: "ready",
         error: null,
-        folderId: folder!.id,
+        folderId,
+        manualText: null,
+        manualVideo: null,
         title: result.title,
         summary: result.summary,
         tags: result.tags,
@@ -73,7 +88,7 @@ function isAccountProblem(error: unknown): boolean {
   return status === 401 || status === 403 || status === 429;
 }
 
-export type Processor = (ref: ReelRef, existingFolders: string[]) => Promise<ProcessedReel>;
+export type Processor = (ref: ReelRef, existingFolders: string[], manual?: ManualInput) => Promise<ProcessedReel>;
 
 /** Processes everything pending once, then returns. A failed reel is retried on later runs, up to MAX_ATTEMPTS. */
 export async function runQueue(db: Db, process: Processor, log: (line: string) => void = () => {}) {
@@ -91,7 +106,11 @@ export async function runQueue(db: Db, process: Processor, log: (line: string) =
     log(`Reading ${reel.url}`);
     try {
       const names = (await db.select({ name: folders.name }).from(folders)).map((f) => f.name);
-      const result = await process({ shortcode: reel.shortcode, url: reel.url }, names);
+      const manual =
+        reel.manualText !== null || reel.manualVideo !== null
+          ? { text: reel.manualText ?? "", video: reel.manualVideo }
+          : undefined;
+      const result = await process({ shortcode: reel.shortcode, url: reel.url }, names, manual);
       await saveResult(db, reel.id, result);
       ready++;
       log(`  Ready: "${result.title}" in ${result.folder}`);
