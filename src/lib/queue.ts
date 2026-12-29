@@ -1,0 +1,113 @@
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { folders, reels, type Reel } from "../db/schema";
+import { resolveFolder } from "./folders";
+import type { ReelRef } from "./instagram/url";
+import type { ProcessedReel } from "./process-reel";
+
+export const MAX_ATTEMPTS = 3;
+const CLAIM_EXPIRES = sql`now() - interval '15 minutes'`;
+
+/** Saves a link as pending. Returns false if this reel was already saved. */
+export async function addReel(db: Db, ref: ReelRef): Promise<boolean> {
+  const added = await db.insert(reels).values(ref).onConflictDoNothing().returning({ id: reels.id });
+  return added.length > 0;
+}
+
+/** Atomically takes the oldest waiting reel, so two workers never process the same one. */
+export async function claimNext(db: Db, skip: number[] = []): Promise<Reel | undefined> {
+  const next = db
+    .select({ id: reels.id })
+    .from(reels)
+    .where(
+      and(
+        lt(reels.attempts, MAX_ATTEMPTS),
+        // "processing" with an expired claim means an earlier worker crashed.
+        sql`(${reels.status} = 'pending' or (${reels.status} = 'processing' and ${reels.claimedAt} < ${CLAIM_EXPIRES}))`,
+        skip.length ? sql`${reels.id} not in ${skip}` : undefined,
+      ),
+    )
+    .orderBy(asc(reels.createdAt), asc(reels.id))
+    .limit(1)
+    .for("update", { skipLocked: true });
+  const [claimed] = await db
+    .update(reels)
+    .set({ status: "processing", claimedAt: sql`now()`, attempts: sql`${reels.attempts} + 1` })
+    .where(inArray(reels.id, next))
+    .returning();
+  return claimed;
+}
+
+async function saveResult(db: Db, id: number, result: ProcessedReel): Promise<void> {
+  await db.transaction(async (tx) => {
+    const existing = (await tx.select({ name: folders.name }).from(folders)).map((f) => f.name);
+    const name = resolveFolder(result.folder, existing);
+    await tx.insert(folders).values({ name }).onConflictDoNothing();
+    const [folder] = await tx.select({ id: folders.id }).from(folders).where(eq(folders.name, name));
+    await tx
+      .update(reels)
+      .set({
+        status: "ready",
+        error: null,
+        folderId: folder!.id,
+        title: result.title,
+        summary: result.summary,
+        tags: result.tags,
+        mentions: result.mentions,
+        onScreenText: result.onScreenText,
+        author: result.author,
+        caption: result.caption,
+        transcript: result.transcript,
+        durationSeconds: result.durationSeconds,
+        thumbnail: result.thumbnail,
+        embedding: result.embedding,
+        processedAt: sql`now()`,
+      })
+      .where(eq(reels.id, id));
+  });
+}
+
+/** A bad key or an exhausted quota affects every reel, so the run should stop rather than blame the reel. */
+function isAccountProblem(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 401 || status === 403 || status === 429;
+}
+
+export type Processor = (ref: ReelRef, existingFolders: string[]) => Promise<ProcessedReel>;
+
+/** Processes everything pending once, then returns. A failed reel is retried on later runs, up to MAX_ATTEMPTS. */
+export async function runQueue(db: Db, process: Processor, log: (line: string) => void = () => {}) {
+  await db
+    .update(reels)
+    .set({ status: "needs_help", error: "Processing stopped unexpectedly several times." })
+    .where(
+      and(eq(reels.status, "processing"), gte(reels.attempts, MAX_ATTEMPTS), lt(reels.claimedAt, CLAIM_EXPIRES)),
+    );
+
+  const tried: number[] = [];
+  let ready = 0;
+  for (let reel = await claimNext(db); reel; reel = await claimNext(db, tried)) {
+    tried.push(reel.id);
+    log(`Reading ${reel.url}`);
+    try {
+      const names = (await db.select({ name: folders.name }).from(folders)).map((f) => f.name);
+      const result = await process({ shortcode: reel.shortcode, url: reel.url }, names);
+      await saveResult(db, reel.id, result);
+      ready++;
+      log(`  Ready: "${result.title}" in ${result.folder}`);
+    } catch (error) {
+      const message = (error as Error).message.slice(0, 1_000);
+      if (isAccountProblem(error)) {
+        await db
+          .update(reels)
+          .set({ status: "pending", attempts: reel.attempts - 1, error: `OpenAI: ${message}` })
+          .where(eq(reels.id, reel.id));
+        throw new Error(`Stopped because of an OpenAI account problem: ${message}`);
+      }
+      const status = reel.attempts >= MAX_ATTEMPTS ? "needs_help" : "pending";
+      await db.update(reels).set({ status, error: message }).where(eq(reels.id, reel.id));
+      log(`  Failed (attempt ${reel.attempts} of ${MAX_ATTEMPTS}): ${message}`);
+    }
+  }
+  return { ready, failed: tried.length - ready };
+}

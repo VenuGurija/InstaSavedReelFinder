@@ -1,0 +1,20 @@
+# Local database only. Docker picks a free port on this PC, so it never clashes with another program.
+name: insta-saved-reel-finder
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: reels
+      POSTGRES_PASSWORD: reels
+      POSTGRES_DB: reels
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U reels -d reels"]
+      interval: 1s
+      timeout: 3s
+      retries: 40
+volumes:
+  db-data:

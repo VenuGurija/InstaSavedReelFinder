@@ -2,10 +2,10 @@
 
 Save public Instagram reels and find them later in plain English. Built in phases.
 
-**Phase 1 (current):** a command that reads a reel and reports what it is about.
+**Phase 2 (current):** web app, folders and the worker that reads reels. Plain-English search comes in phase 3.
 
 ## Setup
-Needs Node 24+, [uv](https://docs.astral.sh/uv/) and ffmpeg on PATH.
+Needs Node 24+, [uv](https://docs.astral.sh/uv/), ffmpeg on PATH, and Docker Desktop.
 
 ```
 npm install
@@ -16,12 +16,24 @@ Then put your OpenAI key in `.env.local` (git ignores it).
 
 ## Use
 ```
-npm run analyze -- https://www.instagram.com/reel/XXXX/
-npm run analyze -- --fetch-only https://www.instagram.com/reel/XXXX/
+npm run dev      # starts the database and web app, and prints the address to open
+npm run worker   # reads all waiting reels, then exits (same as "Read them now" in the app)
+npm run analyze -- <link>                # reads one reel without saving it
+npm run analyze -- --fetch-only <link>   # tests downloading only, without OpenAI
+```
+**Ports:** the web app uses 3000, or the next free port. Pages and backend share that one port.
+Docker gives the database a free port of its own.
+
+**If a reel fails,** it is retried on the next runs, 3 times in total, then shows "Couldn't read".
+When started from the app, the worker writes to `worker.log`. If all downloads start failing, raise the
+yt-dlp version in `requirements.txt` and run `npm run setup`; Instagram changes often.
+
+Reels are fetched without logging in. The video is deleted after reading; a small thumbnail is kept.
+
+## Check
+```
+npm run db         # tests need the local database
 npm test
 npm run typecheck
 ```
-`--fetch-only` tests downloading without using OpenAI. If downloads start failing, run `npm run setup`
-after raising the yt-dlp version in `requirements.txt`; Instagram changes often.
-
-Reels are fetched without logging in. The video is deleted after analysis.
+Database changes: edit `src/db/schema.ts`, then `npm run db:generate`. `npm run dev` applies them.

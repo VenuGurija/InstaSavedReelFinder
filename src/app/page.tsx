@@ -1,0 +1,92 @@
+import { asc, count, desc, eq, ne, sql } from "drizzle-orm";
+import Link from "next/link";
+import { AddLink } from "../components/add-link";
+import { AutoRefresh } from "../components/auto-refresh";
+import { ReadNow } from "../components/read-now";
+import { db } from "../db";
+import { folders, reels } from "../db/schema";
+import { retryReel } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+const STATUS = { pending: "Waiting", processing: "Reading", needs_help: "Couldn't read", ready: "Ready" };
+
+export default async function Home() {
+  const [folderList, queue] = await Promise.all([
+    db()
+      .select({
+        id: folders.id,
+        name: folders.name,
+        total: count(reels.id),
+        covers: sql<number[]>`(array_agg(${reels.id} order by ${reels.processedAt} desc))[1:4]`,
+      })
+      .from(folders)
+      .innerJoin(reels, eq(reels.folderId, folders.id))
+      .groupBy(folders.id)
+      .orderBy(desc(sql`max(${reels.processedAt})`), asc(folders.name)),
+    db()
+      .select({ id: reels.id, url: reels.url, shortcode: reels.shortcode, status: reels.status, error: reels.error })
+      .from(reels)
+      .where(ne(reels.status, "ready"))
+      .orderBy(desc(reels.createdAt)),
+  ]);
+  const busy = queue.some((r) => r.status === "processing");
+  const waiting = queue.some((r) => r.status === "pending");
+
+  return (
+    <>
+      <AddLink />
+
+      {queue.length > 0 && (
+        <section aria-labelledby="queue">
+          <div className="section-head">
+            <h2 id="queue">Not sorted yet</h2>
+            {(waiting || busy) && <ReadNow busy={busy} />}
+          </div>
+          <ul className="queue">
+            {queue.map((reel) => (
+              <li key={reel.id}>
+                <span className={`status ${reel.status}`}>{STATUS[reel.status]}</span>
+                <a href={reel.url} target="_blank" rel="noreferrer">{reel.shortcode}</a>
+                {reel.error && (
+                  <details>
+                    <summary>What went wrong</summary>
+                    <p>{reel.error}</p>
+                  </details>
+                )}
+                {reel.status === "needs_help" && (
+                  <form action={retryReel}>
+                    <input type="hidden" name="id" value={reel.id} />
+                    <button type="submit">Try again</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+          {(waiting || busy) && <AutoRefresh seconds={4} />}
+        </section>
+      )}
+
+      <section aria-labelledby="folders">
+        <div className="section-head"><h2 id="folders">Folders</h2></div>
+        {folderList.length === 0 ? (
+          <p className="empty">No folders yet. Save a reel above, and a folder for its topic will appear here.</p>
+        ) : (
+          <ul className="folders">
+            {folderList.map((folder) => (
+              <li key={folder.id}>
+                <Link href={`/folder/${folder.id}`}>
+                  <span className={`cover n${folder.covers.length}`}>
+                    {folder.covers.map((id) => <img key={id} src={`/thumb/${id}`} alt="" loading="lazy" />)}
+                  </span>
+                  <strong>{folder.name}</strong>
+                  <span className="muted">{folder.total} {folder.total === 1 ? "reel" : "reels"}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

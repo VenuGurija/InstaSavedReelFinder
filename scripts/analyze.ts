@@ -46,7 +46,7 @@ for (const link of links) {
         await rm(dir, { recursive: true, force: true });
       }
     } else {
-      const result = await processReel(ref, folders);
+      const { thumbnail: _thumbnail, embedding: _embedding, ...result } = await processReel(ref, folders);
       if (!folders.includes(result.folder)) folders.push(result.folder);
       console.dir(result, { depth: null, maxStringLength: 1500 });
     }

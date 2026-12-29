@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { analyzeReel } from "./ai/analyze";
+import { embed } from "./ai/embed";
 import { transcribe } from "./ai/transcribe";
 import { fetchReel } from "./instagram";
 import type { ReelRef } from "./instagram/url";
@@ -17,10 +18,21 @@ export async function processReel(ref: ReelRef, existingFolders: string[]) {
     const { analysis, usage } = await analyzeReel({
       caption: reel.caption,
       author: reel.author,
-      transcript,
+      transcript: transcript ?? "(speech not available)",
       framePaths: media.framePaths,
       existingFolders,
     });
+    const embedding = await embed(
+      [
+        analysis.title,
+        analysis.summary,
+        `Folder: ${analysis.folder}`,
+        `Tags: ${analysis.tags.join(", ")}`,
+        `Mentions: ${analysis.mentions.join(", ")}`,
+        reel.caption.slice(0, 3_000),
+        (transcript ?? "").slice(0, 6_000),
+      ].join("\n"),
+    );
     return {
       ...analysis,
       ...ref,
@@ -28,6 +40,8 @@ export async function processReel(ref: ReelRef, existingFolders: string[]) {
       caption: reel.caption,
       transcript,
       durationSeconds: media.durationSeconds,
+      thumbnail: await readFile(media.thumbnailPath),
+      embedding,
       source: reel.source,
       usage,
     };
@@ -35,3 +49,5 @@ export async function processReel(ref: ReelRef, existingFolders: string[]) {
     await rm(workDir, { recursive: true, force: true });
   }
 }
+
+export type ProcessedReel = Awaited<ReturnType<typeof processReel>>;

@@ -7,6 +7,7 @@ const FRAME_COUNT = 8;
 export interface ExtractedMedia {
   durationSeconds: number;
   framePaths: string[];
+  thumbnailPath: string;
   /** Null when the reel has no sound track. */
   audioPath: string | null;
 }
@@ -20,7 +21,16 @@ export async function extractMedia(videoPath: string, workDir: string): Promise<
   const hasAudio = probe.streams.some((s: { codec_type: string }) => s.codec_type === "audio");
 
   const audioPath = hasAudio ? path.join(workDir, "audio.mp3") : null;
+  const thumbnailPath = path.join(workDir, "thumbnail.jpg");
   await Promise.all([
+    run(
+      "ffmpeg",
+      [
+        "-v", "error", "-y", "-ss", String(durationSeconds * 0.1), "-i", videoPath,
+        "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", thumbnailPath,
+      ],
+      60_000,
+    ),
     run(
       "ffmpeg",
       [
@@ -46,5 +56,5 @@ export async function extractMedia(videoPath: string, workDir: string): Promise<
     .map((name) => path.join(workDir, name));
   if (framePaths.length === 0) throw new Error("No frames could be read from the video");
   const audioUsable = audioPath !== null && (await stat(audioPath)).size > 1_000;
-  return { durationSeconds, framePaths, audioPath: audioUsable ? audioPath : null };
+  return { durationSeconds, framePaths, thumbnailPath, audioPath: audioUsable ? audioPath : null };
 }
