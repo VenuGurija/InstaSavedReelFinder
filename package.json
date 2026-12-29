@@ -13,7 +13,8 @@
     "worker": "tsx worker/index.ts",
     "db:generate": "drizzle-kit generate",
     "build": "next build",
-    "check:folders": "tsx scripts/check-folders.ts"
+    "check:folders": "tsx scripts/check-folders.ts",
+    "check:search": "tsx scripts/check-search.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

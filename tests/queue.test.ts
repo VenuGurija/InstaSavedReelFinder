@@ -2,12 +2,12 @@
 import { createServer } from "node:net";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { connect, type Db } from "../src/db";
-import { applyMigrations, databaseUrl } from "../src/db/local";
+import type { Db } from "../src/db";
 import { folders, reels } from "../src/db/schema";
 import { freePort } from "../src/lib/ports";
 import type { ProcessedReel } from "../src/lib/process-reel";
 import { addReel, claimNext, runQueue, type Processor } from "../src/lib/queue";
+import { scratchDatabase } from "./scratch-db";
 
 let db: Db;
 const ref = (shortcode: string) => ({ shortcode, url: `https://www.instagram.com/reel/${shortcode}/` });
@@ -21,15 +21,7 @@ const statuses = async () =>
   (await db.select({ s: reels.status, a: reels.attempts }).from(reels).orderBy(reels.id)).map((r) => [r.s, r.a]);
 
 beforeAll(async () => {
-  const url = new URL(await databaseUrl());
-  if (url.hostname !== "127.0.0.1") throw new Error("Refusing to run tests against a non-local database");
-  const admin = connect(url.href, 1);
-  await admin.execute(sql`drop database if exists reels_test`);
-  await admin.execute(sql`create database reels_test`);
-  await admin.$client.end();
-  url.pathname = "/reels_test";
-  await applyMigrations(url.href);
-  db = connect(url.href);
+  db = await scratchDatabase("reels_test_queue");
 }, 60_000);
 afterAll(() => db?.$client.end());
 beforeEach(async () => {

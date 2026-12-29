@@ -2,7 +2,7 @@
 
 Save public Instagram reels and find them later in plain English. Built in phases.
 
-**Phase 2 (current):** web app, folders and the worker that reads reels. Plain-English search comes in phase 3.
+**Phase 3 (current):** web app, folders, the worker that reads reels, and plain-English search.
 
 ## Setup
 Needs Node 24+, [uv](https://docs.astral.sh/uv/), ffmpeg on PATH, and Docker Desktop.
@@ -35,5 +35,7 @@ Reels are fetched without logging in. The video is deleted after reading; a smal
 npm run db         # tests need the local database
 npm test
 npm run typecheck
+npm run check:folders   # AI quality checks: these use your OpenAI key
+npm run check:search
 ```
 Database changes: edit `src/db/schema.ts`, then `npm run db:generate`. `npm run dev` applies them.

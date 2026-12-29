@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { analyzeReel } from "./ai/analyze";
-import { embed } from "./ai/embed";
+import { embed, reelText } from "./ai/embed";
 import { transcribe } from "./ai/transcribe";
 import { fetchReel } from "./instagram";
 import type { ReelRef } from "./instagram/url";
@@ -22,17 +22,7 @@ export async function processReel(ref: ReelRef, existingFolders: string[]) {
       framePaths: media.framePaths,
       existingFolders,
     });
-    const embedding = await embed(
-      [
-        analysis.title,
-        analysis.summary,
-        `Folder: ${analysis.folder}`,
-        `Tags: ${analysis.tags.join(", ")}`,
-        `Mentions: ${analysis.mentions.join(", ")}`,
-        reel.caption.slice(0, 3_000),
-        (transcript ?? "").slice(0, 6_000),
-      ].join("\n"),
-    );
+    const embedding = await embed(reelText({ ...analysis, caption: reel.caption, transcript }));
     return {
       ...analysis,
       ...ref,

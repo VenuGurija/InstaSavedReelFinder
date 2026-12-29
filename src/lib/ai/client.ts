@@ -10,5 +10,6 @@ export function openai(): OpenAI {
 }
 
 export const VISION_MODEL = process.env.VISION_MODEL ?? "gpt-6-luna";
+export const SEARCH_MODEL = process.env.SEARCH_MODEL ?? "gpt-6-luna";
 export const TRANSCRIBE_MODEL = process.env.TRANSCRIBE_MODEL ?? "gpt-transcribe";
 export const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL ?? "text-embedding-3-small";

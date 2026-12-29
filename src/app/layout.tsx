@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { SearchBar } from "../components/search-bar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <header className="bar">
           <Link href="/" className="brand">Reel Finder</Link>
+          <Suspense><SearchBar /></Suspense>
         </header>
         <main>{children}</main>
       </body>
