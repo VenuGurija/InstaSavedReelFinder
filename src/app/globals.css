@@ -44,7 +44,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .add label { display: block; font-weight: 600; margin-bottom: 8px; }
 .add-row { display: flex; gap: 10px; margin-bottom: 8px; }
 .add textarea { flex: 1; field-sizing: content; max-height: 260px; padding-block: 11px; resize: none; }
-input[type="text"], input[type="search"], select, textarea {
+input[type="text"], input[type="search"], input[type="password"], select, textarea {
   min-width: 0; min-height: 48px; padding: 0 14px; font: inherit; color: inherit;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
 }
@@ -101,12 +101,15 @@ summary { cursor: pointer; }
 .panel input[type="text"], .panel select { width: 100%; }
 .panel input[type="file"] { max-width: 100%; margin-bottom: 12px; font: inherit; }
 .field-row { display: flex; flex-wrap: wrap; gap: 10px; }
-.field-row > input[type="text"], .field-row > select { flex: 1 1 180px; width: auto; }
+.field-row > input:not([type="hidden"]), .field-row > select { flex: 1 1 180px; width: auto; }
 .field-row + .note, .panel button + .note { margin-top: 6px; }
 button.danger { color: var(--bad); }
 .folder-head { margin-bottom: 28px; }
 .folder-head h1 { margin-bottom: 0; }
 .folder-head .panel { max-width: 460px; margin-top: 0; }
+
+.login { max-width: 420px; padding-top: 48px; }
+.sign-in label { display: block; margin-bottom: 8px; font-weight: 600; }
 
 @media (max-width: 520px) {
   .reels li { grid-template-columns: 96px minmax(0, 1fr); }

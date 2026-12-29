@@ -2,7 +2,7 @@
 
 Save public Instagram reels and find them later in plain English. Built in phases.
 
-**Phase 4 (current):** web app, folders you can edit, the worker that reads reels, and plain-English search.
+The website can run online; the worker that reads reels runs on your PC, because Instagram often blocks servers.
 
 ## Setup
 Needs Node 24+, [uv](https://docs.astral.sh/uv/), ffmpeg on PATH, and Docker Desktop.
@@ -30,6 +30,19 @@ When started from the app, the worker writes to `worker.log`. If all downloads s
 yt-dlp version in `requirements.txt` and run `npm run setup`; Instagram changes often.
 
 Reels are fetched without logging in. The video is deleted after reading; a small thumbnail is kept.
+
+## Put it online
+Needs free [Neon](https://neon.com) and [Vercel](https://vercel.com) accounts.
+
+1. Import this repo in Vercel and add three environment variables: `DATABASE_URL` (Neon connection string),
+   `OPENAI_API_KEY`, and `APP_PASSCODE` (at least 8 characters). Deploy.
+2. On the PC, add the same `DATABASE_URL` to `.env.local`. The app and worker there now use the online reels.
+3. `npm run db:copy-online` copies reels saved on the PC before that. Safe to run again.
+4. `npm run schedule` reads waiting reels every 3 hours while you are signed in to Windows.
+   Change it with `npm run schedule -- -Hours 6`, stop it with `npm run schedule -- -Remove`. See `worker.log`.
+
+Online, videos added by hand can be at most 4 MB; add larger ones from the PC. Changing `APP_PASSCODE` and
+redeploying signs out every device. `vercel.json` sets the region (Singapore); keep it close to your Neon region.
 
 ## Check
 ```

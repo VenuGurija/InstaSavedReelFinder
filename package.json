@@ -14,7 +14,10 @@
     "db:generate": "drizzle-kit generate",
     "build": "next build",
     "check:folders": "tsx scripts/check-folders.ts",
-    "check:search": "tsx scripts/check-search.ts"
+    "check:search": "tsx scripts/check-search.ts",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:copy-online": "tsx scripts/copy-online.ts",
+    "schedule": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/schedule-worker.ps1"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
@@ -25,6 +28,7 @@
     "postgres": "^4.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

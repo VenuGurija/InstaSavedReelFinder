@@ -2,13 +2,15 @@ import { eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { Suspense } from "react";
 import { reelCardColumns, ReelList } from "../../components/reel-list";
-import { db } from "../../db";
+import { ownerDb, requireOwner } from "../owner";
 import { folders, reels } from "../../db/schema";
+import { allow } from "../../lib/rate-limit";
 import { MAX_QUERY_LENGTH, searchReels } from "../../lib/search";
 
 export const dynamic = "force-dynamic";
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
+  await requireOwner();
   const { q } = await searchParams;
   const query = (Array.isArray(q) ? q[0] : q)?.trim().slice(0, MAX_QUERY_LENGTH) ?? "";
   return (
@@ -26,9 +28,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 }
 
 async function Results({ query }: { query: string }) {
-  const { ids, checked } = await searchReels(db(), query);
+  const database = await ownerDb();
+  // Every search costs a little OpenAI credit.
+  if (!(await allow(database, "search", 30, 1))) {
+    return <p role="status" className="empty">That's a lot of searches at once. Wait a minute, then try again.</p>;
+  }
+  const { ids, checked } = await searchReels(database, query);
   const rows = ids.length
-    ? await db()
+    ? await database
         .select({ ...reelCardColumns, folder: folders.name })
         .from(reels)
         .leftJoin(folders, eq(folders.id, reels.folderId))

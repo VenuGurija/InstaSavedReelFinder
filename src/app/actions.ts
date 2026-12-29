@@ -5,11 +5,11 @@ import { openSync, closeSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { db } from "../db";
+import { isLocal, ownerDb, requireOwner } from "./owner";
 import { folders, reels } from "../db/schema";
 import { parseReelUrl, splitLinks } from "../lib/instagram/url";
 import { deleteReel, LibraryError, mergeFolder, moveReel, renameFolder, supplyManually } from "../lib/library";
-import { MAX_LINKS, MAX_VIDEO_MB } from "../lib/limits";
+import { MAX_LINKS, maxVideoMb } from "../lib/limits";
 import { addReel } from "../lib/queue";
 
 export interface FormResult {
@@ -18,6 +18,7 @@ export interface FormResult {
 }
 
 export async function saveLinks(_previous: FormResult | null, form: FormData): Promise<FormResult> {
+  const database = await ownerDb();
   const links = splitLinks(String(form.get("links") ?? ""));
   if (links.length > MAX_LINKS) return { ok: false, message: `Add at most ${MAX_LINKS} links at a time.` };
   let added = 0;
@@ -26,7 +27,7 @@ export async function saveLinks(_previous: FormResult | null, form: FormData): P
   for (const link of links) {
     const ref = parseReelUrl(link);
     if (!ref) bad.push(link.length > 60 ? `${link.slice(0, 60)}...` : link);
-    else if (await addReel(db(), ref)) added++;
+    else if (await addReel(database, ref)) added++;
     else known++;
   }
   revalidatePath("/");
@@ -61,14 +62,14 @@ const idFrom = (form: FormData, field: string): number => {
 
 export async function renameFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
   return attempt(async () => {
-    await renameFolder(db(), idFrom(form, "id"), String(form.get("name") ?? ""));
+    await renameFolder(await ownerDb(), idFrom(form, "id"), String(form.get("name") ?? ""));
     return "Renamed.";
   });
 }
 
 export async function mergeFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
   const result = await attempt(async () => {
-    await mergeFolder(db(), idFrom(form, "id"), idFrom(form, "into"));
+    await mergeFolder(await ownerDb(), idFrom(form, "id"), idFrom(form, "into"));
     return "Merged.";
   });
   if (result.ok) redirect(`/folder/${Number(form.get("into"))}`);
@@ -79,7 +80,7 @@ export async function moveReelAction(_previous: FormResult | null, form: FormDat
   let folderId = 0;
   const result = await attempt(async () => {
     const target = form.get("folder") === "new" ? String(form.get("newName") ?? "") : idFrom(form, "folder");
-    folderId = await moveReel(db(), idFrom(form, "id"), target);
+    folderId = await moveReel(await ownerDb(), idFrom(form, "id"), target);
     return "Moved.";
   });
   // Moving the last reel removes the folder being viewed, so follow the reel instead of showing "not found".
@@ -89,7 +90,7 @@ export async function moveReelAction(_previous: FormResult | null, form: FormDat
 
 export async function deleteReelAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
   const result = await attempt(async () => {
-    await deleteReel(db(), idFrom(form, "id"));
+    await deleteReel(await ownerDb(), idFrom(form, "id"));
     return "Deleted.";
   });
   if (result.ok && (await isGone(form.get("viewing")))) redirect("/");
@@ -99,7 +100,8 @@ export async function deleteReelAction(_previous: FormResult | null, form: FormD
 async function isGone(viewing: FormDataEntryValue | null): Promise<boolean> {
   const id = Number(viewing);
   if (!id) return false;
-  return (await db().select({ id: folders.id }).from(folders).where(eq(folders.id, id))).length === 0;
+  const database = await ownerDb();
+  return (await database.select({ id: folders.id }).from(folders).where(eq(folders.id, id))).length === 0;
 }
 
 export async function supplyManuallyAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
@@ -107,18 +109,20 @@ export async function supplyManuallyAction(_previous: FormResult | null, form: F
   const file = form.get("video");
   const video = file instanceof File && file.size > 0 ? file : null;
   if (!text && !video) return { ok: false, message: "Paste the caption or choose the video file." };
-  if (video && video.size > MAX_VIDEO_MB * 1024 * 1024) {
-    return { ok: false, message: `The video is over ${MAX_VIDEO_MB} MB.` };
+  const maxMb = maxVideoMb(isLocal());
+  if (video && video.size > maxMb * 1024 * 1024) {
+    return { ok: false, message: `The video is over ${maxMb} MB.` };
   }
   return attempt(async () => {
-    await supplyManually(db(), idFrom(form, "id"), text, video && Buffer.from(await video.arrayBuffer()));
+    await supplyManually(await ownerDb(), idFrom(form, "id"), text, video && Buffer.from(await video.arrayBuffer()));
     return "Saved. It will be read from this.";
   });
 }
 
 /** Starts the worker on this PC instead of waiting for the next scheduled run. */
 export async function readNow(): Promise<FormResult> {
-  if (process.env.VERCEL) return { ok: false, message: "Reels are read on your PC, not on the hosted site." };
+  await requireOwner();
+  if (!isLocal()) return { ok: false, message: "Reels are read on your PC, not on this site." };
   if (!process.env.OPENAI_API_KEY) {
     return { ok: false, message: "Add your OpenAI key to .env.local, save the file, then try again." };
   }
@@ -138,7 +142,8 @@ export async function readNow(): Promise<FormResult> {
 }
 
 export async function retryReel(form: FormData): Promise<void> {
-  await db()
+  const database = await ownerDb();
+  await database
     .update(reels)
     .set({ status: "pending", attempts: 0, error: null })
     .where(and(eq(reels.id, Number(form.get("id"))), eq(reels.status, "needs_help")));

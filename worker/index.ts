@@ -1,4 +1,5 @@
 // Processes every pending reel, then exits. Run with: npm run worker
+import { appendFileSync, statSync, truncateSync } from "node:fs";
 import { connect } from "../src/db";
 import { databaseUrl, readEnvFile } from "../src/db/local";
 
@@ -8,7 +9,14 @@ for (const [name, value] of Object.entries(readEnvFile())) if (value) process.en
 const { processReel } = await import("../src/lib/process-reel");
 const { runQueue } = await import("../src/lib/queue");
 
-const log = (line: string) => console.log(`${new Date().toLocaleString()}  ${line}`);
+// The scheduled task has no window, so it writes to a file instead.
+const toFile = process.argv.includes("--log");
+if (toFile && (statSync("worker.log", { throwIfNoEntry: false })?.size ?? 0) > 1_000_000) truncateSync("worker.log");
+const log = (line: string) => {
+  const text = `${new Date().toLocaleString()}  ${line}`;
+  if (toFile) appendFileSync("worker.log", `${text}\n`);
+  else console.log(text);
+};
 
 try {
   // Checked first, so a missing key does not use up a reel's attempts.

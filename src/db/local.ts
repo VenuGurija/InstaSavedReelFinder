@@ -12,10 +12,14 @@ export function readEnvFile(): Record<string, string> {
   }
 }
 
-/** DATABASE_URL if set (hosted), otherwise the Docker database on whichever port it was given. */
-export async function databaseUrl(): Promise<string> {
-  const configured = process.env.DATABASE_URL || readEnvFile().DATABASE_URL;
-  if (configured) return configured;
+/** The online database's address, if one is configured. */
+export const onlineUrl = (): string | undefined => process.env.DATABASE_URL || readEnvFile().DATABASE_URL || undefined;
+
+/** The online database if configured, otherwise the one in Docker. */
+export const databaseUrl = async (): Promise<string> => onlineUrl() ?? (await dockerUrl());
+
+/** The Docker database, on whichever port it was given. */
+export async function dockerUrl(): Promise<string> {
   const address = await run("docker", ["compose", "port", "db", "5432"], 20_000).catch(() => "");
   const port = /:(\d+)\s*$/.exec(address)?.[1];
   if (!port || port === "0") throw new Error("The local database is not running. Start it with: npm run dev");

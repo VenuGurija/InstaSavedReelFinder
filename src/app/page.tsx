@@ -4,7 +4,8 @@ import { AddLink } from "../components/add-link";
 import { AutoRefresh } from "../components/auto-refresh";
 import { DeleteReel, SupplyManually } from "../components/manage";
 import { ReadNow } from "../components/read-now";
-import { db } from "../db";
+import { isLocal, ownerDb } from "./owner";
+import { maxVideoMb } from "../lib/limits";
 import { folders, reels } from "../db/schema";
 import { retryReel } from "./actions";
 
@@ -13,8 +14,9 @@ export const dynamic = "force-dynamic";
 const STATUS = { pending: "Waiting", processing: "Reading", needs_help: "Couldn't read", ready: "Ready" };
 
 export default async function Home() {
+  const database = await ownerDb();
   const [folderList, queue] = await Promise.all([
-    db()
+    database
       .select({
         id: folders.id,
         name: folders.name,
@@ -25,7 +27,7 @@ export default async function Home() {
       .innerJoin(reels, eq(reels.folderId, folders.id))
       .groupBy(folders.id)
       .orderBy(desc(sql`max(${reels.processedAt})`), asc(folders.name)),
-    db()
+    database
       .select({ id: reels.id, url: reels.url, shortcode: reels.shortcode, status: reels.status, error: reels.error })
       .from(reels)
       .where(ne(reels.status, "ready"))
@@ -42,7 +44,8 @@ export default async function Home() {
         <section aria-labelledby="queue">
           <div className="section-head">
             <h2 id="queue">Not sorted yet</h2>
-            {(waiting || busy) && <ReadNow busy={busy} />}
+            {(waiting || busy) &&
+              (isLocal() ? <ReadNow busy={busy} /> : <p className="note">Your PC reads these when it is on, every few hours.</p>)}
           </div>
           <ul className="queue">
             {queue.map((reel) => (
@@ -55,7 +58,7 @@ export default async function Home() {
                     <p>{reel.error}</p>
                   </details>
                 )}
-                {(reel.status === "needs_help" || (reel.status === "pending" && reel.error)) && <SupplyManually id={reel.id} />}
+                {(reel.status === "needs_help" || (reel.status === "pending" && reel.error)) && <SupplyManually id={reel.id} maxMb={maxVideoMb(isLocal())} />}
                 <div className="row-actions">
                   {reel.status === "needs_help" && (
                     <form action={retryReel}>
@@ -68,7 +71,7 @@ export default async function Home() {
               </li>
             ))}
           </ul>
-          {(waiting || busy) && <AutoRefresh seconds={4} />}
+          {(waiting || busy) && <AutoRefresh seconds={isLocal() ? 4 : 60} />}
         </section>
       )}
 

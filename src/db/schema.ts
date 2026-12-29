@@ -45,4 +45,11 @@ export const reels = pgTable(
   (t) => [index().on(t.status), index().on(t.folderId)],
 );
 
+/** Counts recent sign-in attempts and searches. In the database because hosted requests share no memory. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text().primaryKey(),
+  hits: integer().notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
 export type Reel = typeof reels.$inferSelect;

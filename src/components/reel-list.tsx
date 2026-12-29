@@ -1,5 +1,5 @@
 import { asc, sql } from "drizzle-orm";
-import { db } from "../db";
+import { ownerDb } from "../app/owner";
 import { folders, reels as table, type Reel } from "../db/schema";
 import { ManageReel } from "./manage";
 
@@ -20,8 +20,10 @@ type ReelCard = Pick<Reel, Exclude<keyof typeof reelCardColumns, "hasImage">> & 
   folder?: string | null;
 };
 
-export const folderOptions = () =>
-  db().select({ id: folders.id, name: folders.name }).from(folders).orderBy(asc(sql`lower(${folders.name})`));
+export async function folderOptions() {
+  const database = await ownerDb();
+  return database.select({ id: folders.id, name: folders.name }).from(folders).orderBy(asc(sql`lower(${folders.name})`));
+}
 
 export async function ReelList({ reels, viewing }: { reels: ReelCard[]; viewing?: number }) {
   const options = await folderOptions();

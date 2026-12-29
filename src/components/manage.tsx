@@ -4,7 +4,6 @@ import { useActionState, useState, type ReactNode } from "react";
 import {
   deleteReelAction, mergeFolderAction, moveReelAction, renameFolderAction, supplyManuallyAction, type FormResult,
 } from "../app/actions";
-import { MAX_VIDEO_MB } from "../lib/limits";
 
 export interface FolderOption {
   id: number;
@@ -111,7 +110,7 @@ export function DeleteReel({ id, viewing }: { id: number; viewing?: number }) {
   );
 }
 
-export function SupplyManually({ id }: { id: number }) {
+export function SupplyManually({ id, maxMb }: { id: number; maxMb: number }) {
   const [result, action, saving] = useActionState(supplyManuallyAction, null);
   const [tooBig, setTooBig] = useState(false);
   return (
@@ -124,10 +123,10 @@ export function SupplyManually({ id }: { id: number }) {
         <label htmlFor={`video-${id}`}>Video file, if you have it</label>
         <input
           id={`video-${id}`} name="video" type="file" accept="video/*"
-          onChange={(e) => setTooBig((e.target.files?.[0]?.size ?? 0) > MAX_VIDEO_MB * 1024 * 1024)}
+          onChange={(e) => setTooBig((e.target.files?.[0]?.size ?? 0) > maxMb * 1024 * 1024)}
         />
         <div><button type="submit" disabled={saving || tooBig}>{saving ? "Saving..." : "Use this"}</button></div>
-        {tooBig ? <p role="alert" className="note bad">The video is over {MAX_VIDEO_MB} MB.</p> : <Note result={result} />}
+        {tooBig ? <p role="alert" className="note bad">The video is over {maxMb} MB.</p> : <Note result={result} />}
       </form>
     </details>
   );
