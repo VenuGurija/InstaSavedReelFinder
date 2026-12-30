@@ -6,6 +6,7 @@ import { DeleteReel, NewFolder, SupplyManually } from "../components/manage";
 import { ShareHelp } from "../components/share-help";
 import { ReadNow } from "../components/read-now";
 import { isLocal, ownerDb } from "./owner";
+import { RESTRICTED_MESSAGE } from "../lib/instagram/restricted";
 import { maxVideoMb } from "../lib/limits";
 import { folders, reels } from "../db/schema";
 import { retryReel } from "./actions";
@@ -51,28 +52,32 @@ export default async function Home() {
               (isLocal() ? <ReadNow busy={busy} /> : <p className="note">Your PC reads these when it is on, every few hours.</p>)}
           </div>
           <ul className="queue">
-            {queue.map((reel) => (
-              <li key={reel.id}>
-                <span className={`status ${reel.status}`}>{STATUS[reel.status]}</span>
-                <a href={reel.url} target="_blank" rel="noreferrer">{reel.shortcode}</a>
-                {reel.error && (
-                  <details>
-                    <summary>What went wrong</summary>
-                    <p>{reel.error}</p>
-                  </details>
-                )}
-                {(reel.status === "needs_help" || (reel.status === "pending" && reel.error)) && <SupplyManually id={reel.id} maxMb={maxVideoMb(isLocal())} />}
-                <div className="row-actions">
-                  {reel.status === "needs_help" && (
-                    <form action={retryReel}>
-                      <input type="hidden" name="id" value={reel.id} />
-                      <button type="submit">Try again</button>
-                    </form>
+            {queue.map((reel) => {
+              const restricted = reel.status === "needs_help" && reel.error === RESTRICTED_MESSAGE;
+              return (
+                <li key={reel.id}>
+                  <span className={`status ${reel.status}`}>{STATUS[reel.status]}</span>
+                  <a href={reel.url} target="_blank" rel="noreferrer">{reel.shortcode}</a>
+                  {restricted && <p className="reason">{reel.error}</p>}
+                  {reel.error && !restricted && (
+                    <details>
+                      <summary>What went wrong</summary>
+                      <p>{reel.error}</p>
+                    </details>
                   )}
-                  {reel.status !== "processing" && <DeleteReel id={reel.id} />}
-                </div>
-              </li>
-            ))}
+                  {(reel.status === "needs_help" || (reel.status === "pending" && reel.error)) && <SupplyManually id={reel.id} maxMb={maxVideoMb(isLocal())} open={restricted} />}
+                  <div className="row-actions">
+                    {reel.status === "needs_help" && !restricted && (
+                      <form action={retryReel}>
+                        <input type="hidden" name="id" value={reel.id} />
+                        <button type="submit">Try again</button>
+                      </form>
+                    )}
+                    {reel.status !== "processing" && <DeleteReel id={reel.id} />}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {(waiting || busy) && <AutoRefresh seconds={isLocal() ? 4 : 60} />}
         </section>

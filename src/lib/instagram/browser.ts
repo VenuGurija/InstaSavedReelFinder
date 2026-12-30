@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 import { run } from "../run";
+import { isRestrictedNotice, RestrictedError } from "./restricted";
 import type { ReelFetcher } from "./types";
 
 /** Instagram serves separate audio and video files in byte ranges; drop the range to get whole files. */
@@ -125,7 +126,10 @@ export const fetchWithBrowser: ReelFetcher = async (ref, workDir) => {
     await page.locator("video").first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => {});
     await page.evaluate(() => document.querySelector("video")?.play().catch(() => {}));
     await page.waitForTimeout(4_000);
-    if (media.size === 0) throw new Error("The page opened but no video loaded");
+    if (media.size === 0) {
+      if (isRestrictedNotice(await page.locator("body").innerText())) throw new RestrictedError();
+      throw new Error("The page opened but no video loaded");
+    }
 
     const description =
       (await page

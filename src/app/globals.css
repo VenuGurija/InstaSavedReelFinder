@@ -61,6 +61,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .status.needs_help { color: var(--bad); }
 details { font-size: 14px; color: var(--muted); min-width: 0; }
 details[open] { flex-basis: 100%; }
+.queue .reason { flex-basis: 100%; margin: 0; }
 .queue .panel { margin-top: 0; }
 details p { margin: 6px 0 0; overflow-wrap: anywhere; }
 summary { cursor: pointer; }

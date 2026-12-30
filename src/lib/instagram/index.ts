@@ -1,4 +1,5 @@
 import { fetchWithBrowser } from "./browser";
+import { RestrictedError } from "./restricted";
 import type { FetchedReel, ReelFetcher } from "./types";
 import type { ReelRef } from "./url";
 import { fetchWithYtDlp } from "./ytdlp";
@@ -19,6 +20,7 @@ export async function fetchReel(
     try {
       return await fetcher(ref, workDir);
     } catch (error) {
+      if (error instanceof RestrictedError) throw error;
       reasons.push(`${name}: ${(error as Error).message}`);
     }
   }

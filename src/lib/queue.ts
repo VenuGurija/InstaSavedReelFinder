@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import { folderAliases, folders, reels, type Reel } from "../db/schema";
 import type { FilingContext } from "./ai/analyze";
 import { folderKey, resolveFolder } from "./folders";
+import { RestrictedError } from "./instagram/restricted";
 import type { ReelRef } from "./instagram/url";
 import { lockFolders, type Tx } from "./library";
 import type { ManualInput, ProcessedReel } from "./process-reel";
@@ -148,7 +149,7 @@ export async function runQueue(db: Db, process: Processor, log: (line: string) =
           .where(eq(reels.id, reel.id));
         throw new Error(`Stopped because of an OpenAI account problem: ${message}`);
       }
-      const status = reel.attempts >= MAX_ATTEMPTS ? "needs_help" : "pending";
+      const status = reel.attempts >= MAX_ATTEMPTS || error instanceof RestrictedError ? "needs_help" : "pending";
       await db.update(reels).set({ status, error: message }).where(eq(reels.id, reel.id));
       log(`  Failed (attempt ${reel.attempts} of ${MAX_ATTEMPTS}): ${message}`);
     }

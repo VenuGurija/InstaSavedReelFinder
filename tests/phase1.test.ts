@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkFolderName, cleanFolderName, resolveFolder } from "../src/lib/folders";
 import { fetchReel } from "../src/lib/instagram";
 import { findPost, parseDescription, pickStreams, wholeFileUrl } from "../src/lib/instagram/browser";
+import { isRestrictedNotice, RestrictedError } from "../src/lib/instagram/restricted";
 import { parseReelUrl, resolveReelUrl, splitLinks } from "../src/lib/instagram/url";
 import { extractMedia, preparePhotos } from "../src/lib/media";
 import { run } from "../src/lib/run";
@@ -62,6 +63,12 @@ describe("fetchReel", () => {
     const second = vi.fn();
     await expect(fetchReel(ref, "", [["a", async () => reel], ["b", second]])).resolves.toBe(reel);
     expect(second).not.toHaveBeenCalled();
+  });
+  it("gives the plain reason when the creator limits the reel", async () => {
+    const limited = async () => Promise.reject(new RestrictedError());
+    await expect(fetchReel(ref, "", [["a", async () => Promise.reject(new Error("x"))], ["b", limited]])).rejects.toThrow(/^This creator limits/);
+    expect(isRestrictedNotice("Log In People under 25 can't see this content")).toBe(true);
+    expect(isRestrictedNotice("Log In Sign Up Sorry, this page isn't available.")).toBe(false);
   });
   it("falls back, and reports every reason if all fail", async () => {
     const fail = (m: string) => async () => Promise.reject(new Error(m));

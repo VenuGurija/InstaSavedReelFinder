@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db";
 import { folders, reels } from "../src/db/schema";
+import { RestrictedError } from "../src/lib/instagram/restricted";
 import { freePort } from "../src/lib/ports";
 import type { ProcessedReel } from "../src/lib/process-reel";
 import { addReel, claimNext, runQueue, type Processor } from "../src/lib/queue";
@@ -59,6 +60,12 @@ describe("queue", () => {
       await runQueue(db, fail);
       expect(await statuses()).toEqual([expected]);
     }
+  });
+
+  it("asks for help at once when the creator limits the reel", async () => {
+    await addReel(db, ref("AAAAA"));
+    await runQueue(db, async () => { throw new RestrictedError(); });
+    expect(await statuses()).toEqual([["needs_help", 1]]);
   });
 
   it("stops on an OpenAI account problem without using up attempts", async () => {

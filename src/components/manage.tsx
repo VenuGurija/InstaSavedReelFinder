@@ -155,11 +155,11 @@ export function DeleteReel({ id, viewing }: { id: number; viewing?: number }) {
   );
 }
 
-export function SupplyManually({ id, maxMb }: { id: number; maxMb: number }) {
+export function SupplyManually({ id, maxMb, open }: { id: number; maxMb: number; open?: boolean }) {
   const [result, action, saving] = useActionState(supplyManuallyAction, null);
   const [tooBig, setTooBig] = useState(false);
   return (
-    <details className="panel">
+    <details className="panel" open={open}>
       <summary>Add it yourself</summary>
       <form action={action}>
         <input type="hidden" name="id" value={id} />
