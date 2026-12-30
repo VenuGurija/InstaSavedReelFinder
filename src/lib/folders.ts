@@ -1,5 +1,6 @@
 const MAX_WORDS = 3;
 const MAX_LENGTH = 40;
+export const MAX_DESCRIPTION = 600;
 
 /** Tidies a folder name and enforces the 3-word limit. */
 export function cleanFolderName(name: string): string {
@@ -18,10 +19,11 @@ export function checkFolderName(input: string): { name: string } | { problem: st
   return { name };
 }
 
-const key = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "");
+/** Two names with the same key count as the same folder. */
+export const folderKey = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "");
 
 /** True when two names differ only in case, spacing or punctuation. */
-export const sameFolder = (a: string, b: string): boolean => key(a) === key(b);
+export const sameFolder = (a: string, b: string): boolean => folderKey(a) === folderKey(b);
 
 /** Uses an existing folder when only case, spacing or punctuation differs. */
 export function resolveFolder(suggested: string, existing: string[]): string {

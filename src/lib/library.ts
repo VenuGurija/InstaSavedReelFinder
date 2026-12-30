@@ -1,7 +1,7 @@
-import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { folders, reels } from "../db/schema";
-import { checkFolderName, sameFolder } from "./folders";
+import { folderAliases, folders, reels } from "../db/schema";
+import { checkFolderName, folderKey, MAX_DESCRIPTION, sameFolder } from "./folders";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -18,7 +18,7 @@ async function removeIfEmpty(tx: Tx, folderId: number | null): Promise<void> {
   await tx
     .delete(folders)
     .where(
-      and(eq(folders.id, folderId), notExists(tx.select({ id: reels.id }).from(reels).where(eq(reels.folderId, folderId)))),
+      and(eq(folders.id, folderId), eq(folders.ownerMade, false), notExists(tx.select({ id: reels.id }).from(reels).where(eq(reels.folderId, folderId)))),
     );
 }
 
@@ -28,15 +28,65 @@ function validName(input: string): string {
   return result.name;
 }
 
-export async function renameFolder(db: Db, id: number, input: string): Promise<void> {
-  const name = validName(input);
+/** Later reels the AI would file under `name` go to this folder instead. */
+async function rememberName(tx: Tx, name: string, folderId: number): Promise<void> {
+  await tx
+    .insert(folderAliases)
+    .values({ key: folderKey(name), folderId })
+    .onConflictDoUpdate({ target: folderAliases.key, set: { folderId } });
+}
+
+/** A name in use again as a real folder must no longer lead elsewhere. */
+async function forgetName(tx: Tx, name: string): Promise<void> {
+  await tx.delete(folderAliases).where(eq(folderAliases.key, folderKey(name)));
+}
+
+function validDescription(input: string): string {
+  const description = input.trim();
+  if (description.length > MAX_DESCRIPTION) throw new LibraryError(`Keep the description under ${MAX_DESCRIPTION} characters.`);
+  return description;
+}
+
+/** Creates a folder ahead of time. The description tells the AI what to file there. */
+export async function createFolder(db: Db, nameInput: string, descriptionInput: string): Promise<number> {
+  const name = validName(nameInput);
+  const description = validDescription(descriptionInput);
+  return db.transaction(async (tx) => {
+    await lockFolders(tx);
+    const clash = (await tx.select().from(folders)).find((f) => sameFolder(f.name, name));
+    if (clash) throw new LibraryError(`You already have "${clash.name}". Open it to add a description.`);
+    await forgetName(tx, name);
+    const [folder] = await tx.insert(folders).values({ name, description, ownerMade: true }).returning({ id: folders.id });
+    return folder!.id;
+  });
+}
+
+/** Changes a folder's name and description, and remembers the old name. */
+export async function updateFolder(db: Db, id: number, nameInput: string, descriptionInput: string): Promise<void> {
+  const name = validName(nameInput);
+  const description = validDescription(descriptionInput);
   await db.transaction(async (tx) => {
     await lockFolders(tx);
-    const others = await tx.select({ name: folders.name }).from(folders).where(ne(folders.id, id));
-    const clash = others.find((f) => sameFolder(f.name, name));
+    const all = await tx.select().from(folders);
+    const folder = all.find((f) => f.id === id);
+    if (!folder) throw new LibraryError("This folder no longer exists.");
+    const clash = all.find((f) => f.id !== id && sameFolder(f.name, name));
     if (clash) throw new LibraryError(`You already have "${clash.name}". To combine them, merge this folder into it.`);
-    const renamed = await tx.update(folders).set({ name }).where(eq(folders.id, id)).returning({ id: folders.id });
-    if (renamed.length === 0) throw new LibraryError("This folder no longer exists.");
+    await forgetName(tx, name);
+    if (!sameFolder(folder.name, name)) await rememberName(tx, folder.name, id);
+    await tx
+      .update(folders)
+      .set({ name, description, ownerMade: folder.ownerMade || description !== "" })
+      .where(eq(folders.id, id));
+  });
+}
+
+export async function deleteEmptyFolder(db: Db, id: number): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockFolders(tx);
+    const [used] = await tx.select({ id: reels.id }).from(reels).where(eq(reels.folderId, id)).limit(1);
+    if (used) throw new LibraryError("Move or merge its reels first.");
+    await tx.delete(folders).where(eq(folders.id, id));
   });
 }
 
@@ -45,9 +95,16 @@ export async function mergeFolder(db: Db, fromId: number, intoId: number): Promi
   if (fromId === intoId) throw new LibraryError("Choose a different folder.");
   await db.transaction(async (tx) => {
     await lockFolders(tx);
-    const found = await tx.select({ id: folders.id }).from(folders).where(inArray(folders.id, [fromId, intoId]));
+    const found = await tx.select().from(folders).where(inArray(folders.id, [fromId, intoId]));
     if (found.length !== 2) throw new LibraryError("One of these folders no longer exists.");
     await tx.update(reels).set({ folderId: intoId, folderLocked: true }).where(eq(reels.folderId, fromId));
+    const from = found.find((f) => f.id === fromId)!;
+    const into = found.find((f) => f.id === intoId)!;
+    if (from.description && !into.description) {
+      await tx.update(folders).set({ description: from.description, ownerMade: true }).where(eq(folders.id, intoId));
+    }
+    await tx.update(folderAliases).set({ folderId: intoId }).where(eq(folderAliases.folderId, fromId));
+    await rememberName(tx, from.name, intoId);
     await tx.delete(folders).where(eq(folders.id, fromId));
   });
 }
@@ -63,6 +120,7 @@ export async function moveReel(db: Db, reelId: number, target: number | string):
     let folder = all.find((f) => (name === null ? f.id === target : sameFolder(f.name, name)));
     if (!folder && name !== null) {
       [folder] = await tx.insert(folders).values({ name }).returning({ id: folders.id, name: folders.name });
+      await forgetName(tx, name);
     }
     if (!folder) throw new LibraryError("That folder no longer exists.");
     await tx.update(reels).set({ folderId: folder.id, folderLocked: true }).where(eq(reels.id, reelId));

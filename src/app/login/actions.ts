@@ -8,6 +8,7 @@ import { createSession, sameSecret, SESSION_COOKIE, SESSION_DAYS } from "../../l
 import { allow } from "../../lib/rate-limit";
 import type { FormResult } from "../actions";
 import { passcode, sessionKey } from "../owner";
+import { afterSignIn } from "../../lib/auth";
 
 export async function signIn(_previous: FormResult | null, form: FormData): Promise<FormResult> {
   const code = passcode();
@@ -28,7 +29,7 @@ export async function signIn(_previous: FormResult | null, form: FormData): Prom
     path: "/",
     maxAge: SESSION_DAYS * 86_400,
   });
-  redirect("/");
+  redirect(afterSignIn(form.get("next")));
 }
 
 export async function signOut(): Promise<void> {

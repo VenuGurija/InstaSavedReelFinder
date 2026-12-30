@@ -41,7 +41,55 @@ export function parseDescription(description: string): { caption: string; author
   return match ? { author: match[1]!, caption: match[2]! } : { author: "", caption: description };
 }
 
-/** Opens the public page like a visitor, closes the login popup, and saves the video it plays. */
+export interface PostData {
+  caption: string;
+  author: string;
+  hasVideo: boolean;
+  /** One picture per slide, in order. */
+  imageUrls: string[];
+}
+
+const MAX_IMAGES = 20;
+
+/** Finds a post by its ID in the data Instagram embeds in the page. Other posts on the page are ignored. */
+export function findPost(jsonTexts: string[], shortcode: string): PostData | null {
+  type Node = Record<string, any>;
+  let post: Node | null = null;
+  const visit = (value: unknown): void => {
+    if (post || value === null || typeof value !== "object") return;
+    const node = value as Node;
+    if (node.code === shortcode && (node.carousel_media || node.image_versions2)) {
+      post = node;
+      return;
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  for (const text of jsonTexts) {
+    if (!text.includes(shortcode)) continue;
+    try {
+      visit(JSON.parse(text));
+    } catch {
+      // Not every script holds valid JSON.
+    }
+  }
+  if (!post) return null;
+  const found = post as Node;
+  const slides: Node[] = found.carousel_media?.length ? found.carousel_media : [found];
+  const imageUrls = slides.slice(0, MAX_IMAGES).flatMap((slide) => {
+    const sizes: { url: string; width: number }[] = slide.image_versions2?.candidates ?? [];
+    const best = [...sizes].sort((a, b) => b.width - a.width)[0];
+    return best ? [best.url] : [];
+  });
+  return {
+    caption: found.caption?.text ?? "",
+    author: found.user?.username ?? "",
+    // In a mixed post the pictures, including video covers, say more than any one clip.
+    hasVideo: slides.length === 1 && Boolean(slides[0]!.video_versions?.length),
+    imageUrls,
+  };
+}
+
+/** Opens the public page like a visitor, closes the login popup, and saves the video it plays or its photos. */
 export const fetchWithBrowser: ReelFetcher = async (ref, workDir) => {
   const browser = await chromium.launch();
   try {
@@ -59,6 +107,21 @@ export const fetchWithBrowser: ReelFetcher = async (ref, workDir) => {
       .first()
       .click({ timeout: 6_000 })
       .catch(() => {}); // The popup does not always appear.
+    const scripts = await page.locator('script[type="application/json"]').allTextContents();
+    const post = findPost(scripts, ref.shortcode);
+    if (post && !post.hasVideo && post.imageUrls.length > 0) {
+      const imagePaths: string[] = [];
+      for (const url of post.imageUrls) {
+        const response = await page.request.get(url, { headers: { referer: "https://www.instagram.com/" } });
+        if (!response.ok()) continue;
+        const file = path.join(workDir, `photo${String(imagePaths.length).padStart(2, "0")}`);
+        await writeFile(file, await response.body());
+        imagePaths.push(file);
+      }
+      if (imagePaths.length === 0) throw new Error("The photos could not be downloaded");
+      return { videoPath: null, imagePaths, caption: post.caption, author: post.author, source: "browser" };
+    }
+
     await page.locator("video").first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => {});
     await page.evaluate(() => document.querySelector("video")?.play().catch(() => {}));
     await page.waitForTimeout(4_000);
@@ -82,7 +145,7 @@ export const fetchWithBrowser: ReelFetcher = async (ref, workDir) => {
     if (files.length === 0) throw new Error("The video files could not be downloaded");
 
     const videoPath = await joinStreams(files, path.join(workDir, "browser.mp4"));
-    return { videoPath, ...parseDescription(description), source: "browser" };
+    return { videoPath, imagePaths: [], ...parseDescription(description), source: "browser" };
   } finally {
     await browser.close();
   }

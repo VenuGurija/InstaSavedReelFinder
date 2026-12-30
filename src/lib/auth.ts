@@ -4,6 +4,11 @@ export const SESSION_COOKIE = "reel_session";
 export const SESSION_DAYS = 90;
 export const MIN_PASSCODE_LENGTH = 8;
 
+/** Where to go after signing in. Only the share page is allowed, so a link cannot send the owner elsewhere. */
+export function afterSignIn(next: unknown): string {
+  return typeof next === "string" && next.startsWith("/share?") ? next : "/";
+}
+
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
 /** Compares without revealing, through timing, how much of the guess was right. */

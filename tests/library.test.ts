@@ -3,12 +3,13 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db";
 import { folders, reels } from "../src/db/schema";
-import { deleteReel, mergeFolder, moveReel, renameFolder, supplyManually } from "../src/lib/library";
+import { createFolder, deleteEmptyFolder, deleteReel, mergeFolder, moveReel, supplyManually, updateFolder } from "../src/lib/library";
 import type { ManualInput, ProcessedReel } from "../src/lib/process-reel";
 import { runQueue, type Processor } from "../src/lib/queue";
 import { scratchDatabase } from "./scratch-db";
 
 let db: Db;
+const renameFolder = (d: Db, id: number, name: string) => updateFolder(d, id, name, "");
 const COOKING = 1, CLAUDE = 2;
 const names = async () => (await db.select().from(folders).orderBy(folders.id)).map((f) => f.name);
 const reel = async (id: number) => (await db.select().from(reels).where(eq(reels.id, id)))[0]!;
@@ -23,7 +24,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => db?.$client.end());
 beforeEach(async () => {
-  await db.execute(sql`truncate reels, folders restart identity`);
+  await db.execute(sql`truncate reels, folders, folder_aliases restart identity`);
   await db.insert(folders).values([{ name: "Cooking" }, { name: "Claude Animation" }]);
   await db.insert(reels).values([
     { shortcode: "r1", url: "1", status: "ready", folderId: COOKING },
@@ -52,6 +53,60 @@ describe("folders", () => {
     await expect(mergeFolder(db, CLAUDE, CLAUDE)).rejects.toThrow(/different/);
     await expect(mergeFolder(db, CLAUDE, 99)).rejects.toThrow(/no longer/);
     expect(await names()).toEqual(["Claude Animation"]);
+  });
+});
+
+describe("folders set up by the owner", () => {
+  it("keeps an empty one until it is deleted, and only deletes it when empty", async () => {
+    const id = await createFolder(db, "Trufine", "Helps my powder business");
+    await moveReel(db, 3, id);
+    expect(await names()).toEqual(["Cooking", "Trufine"]);
+    await expect(deleteEmptyFolder(db, id)).rejects.toThrow(/first/);
+    await moveReel(db, 3, COOKING);
+    expect(await names()).toEqual(["Cooking", "Trufine"]);
+    await deleteEmptyFolder(db, id);
+    expect(await names()).toEqual(["Cooking"]);
+    await expect(createFolder(db, "cooking", "")).rejects.toThrow(/already have "Cooking"/);
+    await expect(createFolder(db, "Long", "x".repeat(601))).rejects.toThrow(/600/);
+  });
+  it("shows the AI descriptions and hand-made corrections", async () => {
+    const id = await createFolder(db, "Trufine", "Helps my powder business");
+    await db.update(reels).set({ title: "Sales bot", tags: ["ai"], aiFolder: "AI Tools" }).where(eq(reels.id, 1));
+    await db.update(reels).set({ title: "Pasta", aiFolder: "Cooking", folderLocked: true }).where(eq(reels.id, 2));
+    await moveReel(db, 1, id);
+    await supplyManually(db, 4, "x", null);
+    let seen: unknown;
+    await runQueue(db, async (_ref, filing) => ((seen = filing), result("Travel")));
+    expect(seen).toEqual({
+      folders: [
+        { name: "Cooking", description: "" },
+        { name: "Claude Animation", description: "" },
+        { name: "Trufine", description: "Helps my powder business" },
+      ],
+      corrections: [{ reel: "Sales bot (ai)", suggested: "AI Tools", chosen: "Trufine" }],
+    });
+  });
+});
+
+describe("learning from renames and merges", () => {
+  const fileOne = async (folder: string) => {
+    await db.update(reels).set({ status: "pending", attempts: 0, folderId: null, folderLocked: false }).where(eq(reels.id, 4));
+    await runQueue(db, async () => result(folder));
+    return (await db.select({ n: folders.name }).from(reels).innerJoin(folders, eq(folders.id, reels.folderId)).where(eq(reels.id, 4)))[0]?.n;
+  };
+  it("files under the new name when the AI suggests an old one", async () => {
+    await renameFolder(db, COOKING, "Recipes");
+    await renameFolder(db, COOKING, "Food Ideas");
+    expect(await fileOne("cooking")).toBe("Food Ideas");
+    expect(await fileOne("Recipes")).toBe("Food Ideas");
+    await mergeFolder(db, COOKING, CLAUDE);
+    expect(await fileOne("Cooking")).toBe("Claude Animation");
+    expect(await fileOne("Food Ideas")).toBe("Claude Animation");
+  });
+  it("stops redirecting once the owner uses the old name again", async () => {
+    await renameFolder(db, COOKING, "Recipes");
+    await createFolder(db, "Cooking", "");
+    expect(await fileOne("Cooking")).toBe("Cooking");
   });
 });
 

@@ -25,7 +25,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => db?.$client.end());
 beforeEach(async () => {
-  await db.execute(sql`truncate reels, folders restart identity`);
+  await db.execute(sql`truncate reels, folders, folder_aliases restart identity`);
 });
 
 describe("queue", () => {

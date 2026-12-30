@@ -1,6 +1,7 @@
 import {
-  boolean, customType, index, integer, pgEnum, pgTable, real, serial, text, timestamp, vector,
+  boolean, customType, index, integer, jsonb, pgEnum, pgTable, real, serial, text, timestamp, vector,
 } from "drizzle-orm/pg-core";
+import type { FactCheck } from "../lib/ai/fact-check";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
@@ -9,7 +10,18 @@ export const reelStatus = pgEnum("reel_status", ["pending", "processing", "ready
 export const folders = pgTable("folders", {
   id: serial().primaryKey(),
   name: text().notNull().unique(),
+  /** What the owner wants filed here, in their own words. Empty for folders the AI made. */
+  description: text().notNull().default(""),
+  /** Folders set up by the owner stay even when empty. */
+  ownerMade: boolean("owner_made").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Former names of renamed and merged folders, so the AI's old habit still leads to the right place. */
+export const folderAliases = pgTable("folder_aliases", {
+  /** Compared without case, spaces or punctuation: see folderKey(). */
+  key: text().primaryKey(),
+  folderId: integer("folder_id").notNull().references(() => folders.id, { onDelete: "cascade" }),
 });
 
 export const reels = pgTable(
@@ -25,6 +37,9 @@ export const reels = pgTable(
     folderId: integer("folder_id").references(() => folders.id, { onDelete: "set null" }),
     /** True once the owner chose the folder; the worker then never changes it. */
     folderLocked: boolean("folder_locked").notNull().default(false),
+    /** The folder the AI chose. Differs from the real one when the owner corrected it, which it learns from. */
+    aiFolder: text("ai_folder"),
+    factCheck: jsonb("fact_check").$type<FactCheck>(),
     /** Text and video supplied by the owner when Instagram blocked the reel. Cleared after processing. */
     manualText: text("manual_text"),
     manualVideo: bytea("manual_video"),

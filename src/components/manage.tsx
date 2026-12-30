@@ -2,8 +2,10 @@
 
 import { useActionState, useState, type ReactNode } from "react";
 import {
-  deleteReelAction, mergeFolderAction, moveReelAction, renameFolderAction, supplyManuallyAction, type FormResult,
+  createFolderAction, deleteFolderAction, deleteReelAction, factCheckAction, mergeFolderAction, moveReelAction,
+  supplyManuallyAction, updateFolderAction, type FormResult,
 } from "../app/actions";
+import { MAX_DESCRIPTION } from "../lib/folders";
 
 export interface FolderOption {
   id: number;
@@ -14,22 +16,65 @@ function Note({ result, children }: { result: FormResult | null; children?: Reac
   return <p role="status" className={result && !result.ok ? "note bad" : "note"}>{result?.message ?? children}</p>;
 }
 
-export function EditFolder({ folder, others }: { folder: FolderOption; others: FolderOption[] }) {
-  const [renamed, rename, renaming] = useActionState(renameFolderAction, null);
+function FolderFields({ name = "", description = "" }: { name?: string; description?: string }) {
+  return (
+    <>
+      <label htmlFor="folder-name">Folder name</label>
+      <input
+        key={name} id="folder-name" name="name" type="text" defaultValue={name} maxLength={40} required
+        autoComplete="off" placeholder="Up to 3 words"
+      />
+      <label htmlFor="folder-description">What belongs here (optional)</label>
+      <textarea
+        key={description} id="folder-description" name="description" rows={4} defaultValue={description}
+        maxLength={MAX_DESCRIPTION}
+        placeholder="For example: anything that helps my bakery sell more, such as AI automation, marketing or packaging ideas."
+      />
+    </>
+  );
+}
+
+export function NewFolder() {
+  const [result, create, creating] = useActionState(createFolderAction, null);
+  return (
+    <details className="panel new-folder">
+      <summary>New folder</summary>
+      <form action={create}>
+        <FolderFields />
+        <button type="submit" disabled={creating}>Create folder</button>
+        <Note result={result}>New reels that fit the description are filed here.</Note>
+      </form>
+    </details>
+  );
+}
+
+interface EditFolderProps {
+  folder: FolderOption & { description: string };
+  others: FolderOption[];
+  empty: boolean;
+}
+
+export function EditFolder({ folder, others, empty }: EditFolderProps) {
+  const [updated, update, updating] = useActionState(updateFolderAction, null);
   const [merged, merge, merging] = useActionState(mergeFolderAction, null);
+  const [removed, remove, removing] = useActionState(deleteFolderAction, null);
   return (
     <details className="panel">
-      <summary>Rename or merge</summary>
-      <form action={rename}>
+      <summary>Edit folder</summary>
+      <form action={update}>
         <input type="hidden" name="id" value={folder.id} />
-        <label htmlFor="folder-name">Folder name</label>
-        <div className="field-row">
-          <input key={folder.name} id="folder-name" name="name" type="text" defaultValue={folder.name} maxLength={40} required autoComplete="off" />
-          <button type="submit" disabled={renaming}>Rename</button>
-        </div>
-        <Note result={renamed}>Up to 3 words.</Note>
+        <FolderFields name={folder.name} description={folder.description} />
+        <button type="submit" disabled={updating}>Save changes</button>
+        <Note result={updated}>Applies to reels read from now on. Reels already here stay.</Note>
       </form>
-      {others.length > 0 && (
+      {empty && (
+        <form action={remove}>
+          <input type="hidden" name="id" value={folder.id} />
+          <button type="submit" className="danger" disabled={removing}>Delete folder</button>
+          <Note result={removed} />
+        </form>
+      )}
+      {others.length > 0 && !empty && (
         <form action={merge}>
           <input type="hidden" name="id" value={folder.id} />
           <label htmlFor="merge-into">Move all its reels into</label>
@@ -129,5 +174,17 @@ export function SupplyManually({ id, maxMb }: { id: number; maxMb: number }) {
         {tooBig ? <p role="alert" className="note bad">The video is over {maxMb} MB.</p> : <Note result={result} />}
       </form>
     </details>
+  );
+}
+
+export function FactCheckButton({ id, checked }: { id: number; checked: boolean }) {
+  const [result, check, checking] = useActionState(factCheckAction, null);
+  return (
+    <form action={check} className="fact-check-form">
+      <input type="hidden" name="id" value={id} />
+      <button type="submit" disabled={checking}>{checking ? "Checking the web..." : checked ? "Check again" : "Fact check"}</button>
+      {checking && <p role="status" className="note">This can take up to a minute.</p>}
+      {!checking && result && !result.ok && <Note result={result} />}
+    </form>
   );
 }

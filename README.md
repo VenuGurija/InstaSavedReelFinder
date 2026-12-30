@@ -44,6 +44,15 @@ Needs free [Neon](https://neon.com) and [Vercel](https://vercel.com) accounts.
 Online, videos added by hand can be at most 4 MB; add larger ones from the PC. Changing `APP_PASSCODE` and
 redeploying signs out every device. `vercel.json` sets the region (Singapore); keep it close to your Neon region.
 
+## Folders that suit you
+- **New folder** lets you describe what belongs in it. New reels that fit the description are filed there.
+- Moving a reel teaches the AI: your recent moves are shown to it as examples when it files new reels.
+- After a rename or merge, reels the AI would have put under the old name go to the new folder.
+
+## Save from Instagram's share button
+On the online site, open **Save straight from Instagram's share button** for steps. On Android, install the site as an
+app and it appears in the share menu. iPhones do not allow that for websites, so a small Shortcut does the same.
+
 ## Check
 ```
 npm run db         # tests need the local database

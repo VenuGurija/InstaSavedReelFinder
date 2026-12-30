@@ -8,6 +8,8 @@ import { allow } from "../../lib/rate-limit";
 import { MAX_QUERY_LENGTH, searchReels } from "../../lib/search";
 
 export const dynamic = "force-dynamic";
+// Fact checks search the web, which takes a while.
+export const maxDuration = 120;
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   await requireOwner();

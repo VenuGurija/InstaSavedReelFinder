@@ -7,6 +7,8 @@ import { ownerDb } from "../../owner";
 import { folders, reels } from "../../../db/schema";
 
 export const dynamic = "force-dynamic";
+// Fact checks search the web, which takes a while.
+export const maxDuration = 120;
 
 export default async function FolderPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
@@ -25,12 +27,15 @@ export default async function FolderPage({ params }: { params: Promise<{ id: str
       <Link href="/" className="back">All folders</Link>
       <div className="folder-head">
         <h1>{folder.name}</h1>
+        {folder.description && <p className="description">{folder.description}</p>}
         <EditFolder
           key={id}
-          folder={{ id, name: folder.name }}
+          folder={{ id, name: folder.name, description: folder.description }}
+          empty={list.length === 0}
           others={(await folderOptions()).filter((f) => f.id !== id)}
         />
       </div>
+      {list.length === 0 && <p className="empty">Nothing here yet. New reels that fit are filed here when they are read.</p>}
       <ReelList reels={list} viewing={id} />
     </>
   );

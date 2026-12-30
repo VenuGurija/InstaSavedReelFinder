@@ -24,7 +24,32 @@ export function parseReelUrl(input: string): ReelRef | null {
     return null;
   }
   if (!HOSTS.has(parsed.hostname)) return null;
+  // instagram.com/share/... holds a temporary ID, not the reel's own: see resolveReelUrl.
+  if (parsed.pathname.startsWith("/share/")) return null;
   const shortcode = PATH.exec(parsed.pathname)?.[1];
   if (!shortcode) return null;
   return { shortcode, url: `https://www.instagram.com/reel/${shortcode}/` };
+}
+
+/** Like parseReelUrl, but also follows the short instagram.com/share/... links some phones produce. */
+export async function resolveReelUrl(input: string, request: typeof fetch = fetch): Promise<ReelRef | null> {
+  const direct = parseReelUrl(input);
+  if (direct) return direct;
+  let next: URL;
+  try {
+    next = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  for (let hop = 0; hop < 3; hop++) {
+    // Checked on every hop, so a link can never make the server call another site.
+    if (next.protocol !== "https:" || !HOSTS.has(next.hostname) || !next.pathname.startsWith("/share/")) return null;
+    const response = await request(next, { redirect: "manual", signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    const location = response?.headers.get("location");
+    if (!location) return null;
+    next = new URL(location, next);
+    const found = parseReelUrl(next.href);
+    if (found) return found;
+  }
+  return null;
 }

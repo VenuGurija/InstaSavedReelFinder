@@ -1,7 +1,10 @@
 import type { ReelRef } from "./url";
 
 export interface FetchedReel {
-  videoPath: string;
+  /** Null for a photo post. */
+  videoPath: string | null;
+  /** The photos of a photo post, in order. */
+  imagePaths: string[];
   caption: string;
   author: string;
   source: string;

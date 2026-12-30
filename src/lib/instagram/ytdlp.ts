@@ -33,6 +33,7 @@ export const fetchWithYtDlp: ReelFetcher = async (ref, workDir) => {
   const info = JSON.parse(stdout.trim().split(/\r?\n/)[0] ?? "{}");
   return {
     videoPath,
+    imagePaths: [],
     caption: info.description ?? "",
     author: info.channel ?? info.uploader ?? "",
     source: "yt-dlp",

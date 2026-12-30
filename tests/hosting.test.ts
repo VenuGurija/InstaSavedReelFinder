@@ -3,7 +3,8 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db";
 import { folders, rateLimits, reels } from "../src/db/schema";
-import { createSession, isValidSession, sameSecret, SESSION_DAYS } from "../src/lib/auth";
+import { keepRealSources } from "../src/lib/ai/fact-check";
+import { afterSignIn, createSession, isValidSession, sameSecret, SESSION_DAYS } from "../src/lib/auth";
 import { copyLibrary } from "../src/lib/copy-library";
 import { allow } from "../src/lib/rate-limit";
 import { scratchDatabase } from "./scratch-db";
@@ -29,6 +30,24 @@ describe("sessions", () => {
   it("compares secrets of any length", () => {
     expect(sameSecret("abc", "abc")).toBe(true);
     expect(sameSecret("abc", "abcd")).toBe(false);
+  });
+});
+
+it("only returns to the share page after signing in", () => {
+  expect(afterSignIn("/share?text=x")).toBe("/share?text=x");
+  for (const bad of ["https://evil.com", "//evil.com/share?", "/share", undefined, ["/share?"]]) expect(afterSignIn(bad)).toBe("/");
+});
+
+describe("keepRealSources", () => {
+  const claim = (verdict: "false" | "supported", ...sourceUrls: string[]) => ({ claim: "c", verdict, explanation: "e", sourceUrls });
+  it("drops links the search never returned, and the verdict that relied on them", () => {
+    const { claims } = keepRealSources(
+      { claims: [claim("supported", "https://www.a.com/x/?utm_source=openai", "https://made-up.com"), claim("false", "https://made-up.com", "javascript:alert(1)")] },
+      ["https://www.a.com/x", "javascript:alert(1)"],
+      "now",
+    );
+    expect(claims[0]).toMatchObject({ verdict: "supported", sources: [{ url: "https://www.a.com/x", site: "a.com" }] });
+    expect(claims[1]).toMatchObject({ verdict: "unclear", sources: [] });
   });
 });
 

@@ -1,7 +1,7 @@
 // Processes every pending reel, then exits. Run with: npm run worker
 import { appendFileSync, statSync, truncateSync } from "node:fs";
 import { connect } from "../src/db";
-import { databaseUrl, readEnvFile } from "../src/db/local";
+import { applyMigrations, databaseUrl, readEnvFile } from "../src/db/local";
 
 // The file wins over inherited settings, which may be older when the web app starts this. Blank lines are ignored.
 for (const [name, value] of Object.entries(readEnvFile())) if (value) process.env[name] = value;
@@ -21,7 +21,10 @@ const log = (line: string) => {
 try {
   // Checked first, so a missing key does not use up a reel's attempts.
   if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is missing in .env.local");
-  const db = connect(await databaseUrl(), 1);
+  const url = await databaseUrl();
+  // This PC may have newer code than the website, so it cannot rely on the website's deploy having done this.
+  await applyMigrations(url);
+  const db = connect(url, 1);
   try {
     const { ready, failed } = await runQueue(db, processReel, log);
     log(`Done. ${ready} ready, ${failed} failed.`);

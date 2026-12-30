@@ -1,7 +1,8 @@
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { folders, reels, type Reel } from "../db/schema";
-import { resolveFolder } from "./folders";
+import { folderAliases, folders, reels, type Reel } from "../db/schema";
+import type { FilingContext } from "./ai/analyze";
+import { folderKey, resolveFolder } from "./folders";
 import type { ReelRef } from "./instagram/url";
 import { lockFolders, type Tx } from "./library";
 import type { ManualInput, ProcessedReel } from "./process-reel";
@@ -39,9 +40,33 @@ export async function claimNext(db: Db, skip: number[] = []): Promise<Reel | und
   return claimed;
 }
 
+/** The owner's folders, and the reels they filed by hand, which show how they like things sorted. */
+async function filingContext(db: Db): Promise<FilingContext> {
+  const [folderList, moved] = await Promise.all([
+    db.select({ name: folders.name, description: folders.description }).from(folders).orderBy(asc(folders.id)),
+    db
+      .select({ title: reels.title, tags: reels.tags, suggested: reels.aiFolder, chosen: folders.name })
+      .from(reels)
+      .innerJoin(folders, eq(folders.id, reels.folderId))
+      .where(and(eq(reels.folderLocked, true), eq(reels.status, "ready")))
+      .orderBy(desc(reels.processedAt))
+      .limit(40),
+  ]);
+  return {
+    folders: folderList,
+    corrections: moved
+      .filter((m) => m.suggested !== m.chosen)
+      .map((m) => ({ reel: `${m.title} (${m.tags.slice(0, 5).join(", ")})`, suggested: m.suggested, chosen: m.chosen })),
+  };
+}
+
 async function folderFor(tx: Tx, suggested: string): Promise<number> {
   const existing = (await tx.select({ name: folders.name }).from(folders)).map((f) => f.name);
   const name = resolveFolder(suggested, existing);
+  if (!existing.includes(name)) {
+    const [alias] = await tx.select().from(folderAliases).where(eq(folderAliases.key, folderKey(name)));
+    if (alias) return alias.folderId;
+  }
   await tx.insert(folders).values({ name }).onConflictDoNothing();
   const [folder] = await tx.select({ id: folders.id }).from(folders).where(eq(folders.name, name));
   return folder!.id;
@@ -63,6 +88,7 @@ async function saveResult(db: Db, id: number, result: ProcessedReel): Promise<vo
         status: "ready",
         error: null,
         folderId,
+        aiFolder: result.folder,
         manualText: null,
         manualVideo: null,
         title: result.title,
@@ -88,7 +114,7 @@ function isAccountProblem(error: unknown): boolean {
   return status === 401 || status === 403 || status === 429;
 }
 
-export type Processor = (ref: ReelRef, existingFolders: string[], manual?: ManualInput) => Promise<ProcessedReel>;
+export type Processor = (ref: ReelRef, filing: FilingContext, manual?: ManualInput) => Promise<ProcessedReel>;
 
 /** Processes everything pending once, then returns. A failed reel is retried on later runs, up to MAX_ATTEMPTS. */
 export async function runQueue(db: Db, process: Processor, log: (line: string) => void = () => {}) {
@@ -105,12 +131,11 @@ export async function runQueue(db: Db, process: Processor, log: (line: string) =
     tried.push(reel.id);
     log(`Reading ${reel.url}`);
     try {
-      const names = (await db.select({ name: folders.name }).from(folders)).map((f) => f.name);
       const manual =
         reel.manualText !== null || reel.manualVideo !== null
           ? { text: reel.manualText ?? "", video: reel.manualVideo }
           : undefined;
-      const result = await process({ shortcode: reel.shortcode, url: reel.url }, names, manual);
+      const result = await process({ shortcode: reel.shortcode, url: reel.url }, await filingContext(db), manual);
       await saveResult(db, reel.id, result);
       ready++;
       log(`  Ready: "${result.title}" in ${result.folder}`);

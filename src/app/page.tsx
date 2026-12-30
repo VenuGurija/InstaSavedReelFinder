@@ -2,7 +2,8 @@ import { asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import Link from "next/link";
 import { AddLink } from "../components/add-link";
 import { AutoRefresh } from "../components/auto-refresh";
-import { DeleteReel, SupplyManually } from "../components/manage";
+import { DeleteReel, NewFolder, SupplyManually } from "../components/manage";
+import { ShareHelp } from "../components/share-help";
 import { ReadNow } from "../components/read-now";
 import { isLocal, ownerDb } from "./owner";
 import { maxVideoMb } from "../lib/limits";
@@ -24,9 +25,9 @@ export default async function Home() {
         covers: sql<number[]>`coalesce((array_agg(${reels.id} order by ${reels.processedAt} desc) filter (where ${reels.thumbnail} is not null))[1:4], '{}')`,
       })
       .from(folders)
-      .innerJoin(reels, eq(reels.folderId, folders.id))
+      .leftJoin(reels, eq(reels.folderId, folders.id))
       .groupBy(folders.id)
-      .orderBy(desc(sql`max(${reels.processedAt})`), asc(folders.name)),
+      .orderBy(sql`max(${reels.processedAt}) desc nulls last`, asc(folders.name)),
     database
       .select({ id: reels.id, url: reels.url, shortcode: reels.shortcode, status: reels.status, error: reels.error })
       .from(reels)
@@ -34,6 +35,8 @@ export default async function Home() {
       .orderBy(desc(reels.createdAt)),
   ]);
   const busy = queue.some((r) => r.status === "processing");
+  const sorted = folderList.reduce((sum, f) => sum + f.total, 0);
+  const used = folderList.filter((f) => f.total > 0).length;
   const waiting = queue.some((r) => r.status === "pending");
 
   return (
@@ -75,8 +78,18 @@ export default async function Home() {
         </section>
       )}
 
+      {!isLocal() && <ShareHelp />}
+
       <section aria-labelledby="folders">
-        <div className="section-head"><h2 id="folders">Folders</h2></div>
+        <div className="folders-head">
+          <h2 id="folders">Folders</h2>
+          {sorted > 0 && (
+            <p className="muted">
+              {sorted} {sorted === 1 ? "reel" : "reels"} sorted into {used} {used === 1 ? "folder" : "folders"}
+            </p>
+          )}
+          <NewFolder />
+        </div>
         {folderList.length === 0 ? (
           <p className="empty">No folders yet. Save a reel above, and a folder for its topic will appear here.</p>
         ) : (

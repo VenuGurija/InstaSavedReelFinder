@@ -5,7 +5,8 @@ import { run } from "./run";
 const FRAME_COUNT = 8;
 
 export interface ExtractedMedia {
-  durationSeconds: number;
+  /** Null for photos. */
+  durationSeconds: number | null;
   framePaths: string[];
   thumbnailPath: string;
   /** Null when the reel has no sound track. */
@@ -57,4 +58,16 @@ export async function extractMedia(videoPath: string, workDir: string): Promise<
   if (framePaths.length === 0) throw new Error("No frames could be read from the video");
   const audioUsable = audioPath !== null && (await stat(audioPath)).size > 1_000;
   return { durationSeconds, framePaths, thumbnailPath, audioPath: audioUsable ? audioPath : null };
+}
+
+/** Prepares the pictures of a photo post the same way as video frames. */
+export async function preparePhotos(imagePaths: string[], workDir: string): Promise<ExtractedMedia> {
+  const convert = (input: string, width: number, output: string) =>
+    run("ffmpeg", ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", `scale='min(${width},iw)':-2`, "-q:v", "4", output], 30_000);
+  const framePaths = imagePaths.map((_, i) => path.join(workDir, `frame${String(i + 1).padStart(2, "0")}.jpg`));
+  const thumbnailPath = path.join(workDir, "thumbnail.jpg");
+  // One at a time: a post can have 20 large pictures.
+  for (const [i, input] of imagePaths.entries()) await convert(input, 768, framePaths[i]!);
+  await convert(imagePaths[0]!, 360, thumbnailPath);
+  return { durationSeconds: null, framePaths, thumbnailPath, audioPath: null };
 }

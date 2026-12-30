@@ -4,13 +4,13 @@ import { config } from "dotenv";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseReelUrl } from "../src/lib/instagram/url";
+import { resolveReelUrl } from "../src/lib/instagram/url";
 
 config({ path: ".env.local", quiet: true });
 // Loaded after the settings above, because they read them on import.
 const { processReel } = await import("../src/lib/process-reel");
 const { fetchReel } = await import("../src/lib/instagram");
-const { extractMedia } = await import("../src/lib/media");
+const { extractMedia, preparePhotos } = await import("../src/lib/media");
 
 const args = process.argv.slice(2);
 const fetchOnly = args.includes("--fetch-only");
@@ -27,13 +27,13 @@ for (const link of links) {
   const started = Date.now();
   console.log(`\n=== ${link}`);
   try {
-    const ref = parseReelUrl(link);
+    const ref = await resolveReelUrl(link);
     if (!ref) throw new Error("Not an Instagram reel link");
     if (fetchOnly) {
       const dir = await mkdtemp(path.join(tmpdir(), "reel-"));
       try {
         const reel = await fetchReel(ref, dir);
-        const media = await extractMedia(reel.videoPath, dir);
+        const media = reel.videoPath ? await extractMedia(reel.videoPath, dir) : await preparePhotos(reel.imagePaths, dir);
         console.log({
           source: reel.source,
           author: reel.author,
@@ -46,7 +46,10 @@ for (const link of links) {
         await rm(dir, { recursive: true, force: true });
       }
     } else {
-      const { thumbnail: _thumbnail, embedding: _embedding, ...result } = await processReel(ref, folders);
+      const { thumbnail: _thumbnail, embedding: _embedding, ...result } = await processReel(ref, {
+        folders: folders.map((name) => ({ name, description: "" })),
+        corrections: [],
+      });
       if (!folders.includes(result.folder)) folders.push(result.folder);
       console.dir(result, { depth: null, maxStringLength: 1500 });
     }

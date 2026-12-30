@@ -81,7 +81,7 @@ summary { cursor: pointer; }
 .results-note { margin: -14px 0 24px; color: var(--muted); }
 .back { display: inline-block; padding-block: 10px; color: var(--muted); font-size: 14px; }
 .reels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 32px 28px; }
-.reels li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 16px; }
+.reels > li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 16px; }
 .reels h2 { font-size: 17px; }
 .reels h2 a { text-decoration: none; }
 .reels h2 a:hover { text-decoration: underline; }
@@ -108,11 +108,27 @@ button.danger { color: var(--bad); }
 .folder-head h1 { margin-bottom: 0; }
 .folder-head .panel { max-width: 460px; margin-top: 0; }
 
+.folders-head { margin-bottom: 14px; }
+.new-folder { max-width: 460px; margin-top: 0; }
+.panel form > input[type="text"] { margin-bottom: 12px; }
+.description { max-width: 65ch; margin: 8px 0 0; white-space: pre-line; }
+.fact-check { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 15px; }
+.fact-check li + li { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.verdict.supported { color: var(--accent); }
+.verdict.misleading { color: light-dark(#8a5a00, #f0bd5c); }
+.verdict.false { color: var(--bad); }
+.verdict.unclear { color: var(--muted); }
+.fact-check-form { margin-top: 12px; }
+.share-help { margin-top: 24px; font-size: 15px; }
+.share-help ol { margin: 6px 0 16px; padding-left: 22px; }
+.share-help h3 { margin: 12px 0 0; font-size: 15px; color: var(--ink); }
+.share-help code { overflow-wrap: anywhere; color: var(--ink); }
+
 .login { max-width: 420px; padding-top: 48px; }
 .sign-in label { display: block; margin-bottom: 8px; font-weight: 600; }
 
 @media (max-width: 520px) {
-  .reels li { grid-template-columns: 96px minmax(0, 1fr); }
+  .reels > li { grid-template-columns: 96px minmax(0, 1fr); }
   .add-row { flex-direction: column; }
   .folders { grid-template-columns: 1fr 1fr; gap: 20px 12px; }
 }

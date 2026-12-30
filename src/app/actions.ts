@@ -7,8 +7,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isLocal, ownerDb, requireOwner } from "./owner";
 import { folders, reels } from "../db/schema";
-import { parseReelUrl, splitLinks } from "../lib/instagram/url";
-import { deleteReel, LibraryError, mergeFolder, moveReel, renameFolder, supplyManually } from "../lib/library";
+import { resolveReelUrl, splitLinks } from "../lib/instagram/url";
+import {
+  createFolder, deleteEmptyFolder, deleteReel, LibraryError, mergeFolder, moveReel, supplyManually, updateFolder,
+} from "../lib/library";
+import { factCheck } from "../lib/ai/fact-check";
+import { allow } from "../lib/rate-limit";
 import { MAX_LINKS, maxVideoMb } from "../lib/limits";
 import { addReel } from "../lib/queue";
 
@@ -25,7 +29,7 @@ export async function saveLinks(_previous: FormResult | null, form: FormData): P
   let known = 0;
   const bad: string[] = [];
   for (const link of links) {
-    const ref = parseReelUrl(link);
+    const ref = await resolveReelUrl(link);
     if (!ref) bad.push(link.length > 60 ? `${link.slice(0, 60)}...` : link);
     else if (await addReel(database, ref)) added++;
     else known++;
@@ -60,10 +64,49 @@ const idFrom = (form: FormData, field: string): number => {
   return id;
 };
 
-export async function renameFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
+export async function createFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
+  let id = 0;
+  const result = await attempt(async () => {
+    id = await createFolder(await ownerDb(), String(form.get("name") ?? ""), String(form.get("description") ?? ""));
+    return "Created.";
+  });
+  if (result.ok) redirect(`/folder/${id}`);
+  return result;
+}
+
+export async function deleteFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
+  const result = await attempt(async () => {
+    await deleteEmptyFolder(await ownerDb(), idFrom(form, "id"));
+    return "Deleted.";
+  });
+  if (result.ok) redirect("/");
+  return result;
+}
+
+export async function factCheckAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
   return attempt(async () => {
-    await renameFolder(await ownerDb(), idFrom(form, "id"), String(form.get("name") ?? ""));
-    return "Renamed.";
+    const database = await ownerDb();
+    const id = idFrom(form, "id");
+    const [reel] = await database.select().from(reels).where(and(eq(reels.id, id), eq(reels.status, "ready")));
+    if (!reel) throw new LibraryError("This reel no longer exists.");
+    // Each check costs a few cents of OpenAI credit at most.
+    if (!(await allow(database, "fact-check", 20, 60))) {
+      throw new LibraryError("That's 20 checks this hour. Try again later.");
+    }
+    const result = await factCheck(reel).catch((error: Error) => {
+      console.error("Fact check failed:", error.message);
+      throw new LibraryError("The check didn't finish. Try again in a moment.");
+    });
+    await database.update(reels).set({ factCheck: result }).where(eq(reels.id, id));
+    return "";
+  });
+}
+
+export async function updateFolderAction(_previous: FormResult | null, form: FormData): Promise<FormResult> {
+  return attempt(async () => {
+    const name = String(form.get("name") ?? "");
+    await updateFolder(await ownerDb(), idFrom(form, "id"), name, String(form.get("description") ?? ""));
+    return "Saved.";
   });
 }
 

@@ -3,10 +3,11 @@
 import { useActionState } from "react";
 import { signIn } from "../app/login/actions";
 
-export function SignIn() {
+export function SignIn({ next }: { next: string }) {
   const [result, action, checking] = useActionState(signIn, null);
   return (
     <form action={action} className="sign-in">
+      <input type="hidden" name="next" value={next} />
       <label htmlFor="passcode">Passcode</label>
       <div className="field-row">
         <input id="passcode" name="passcode" type="password" autoComplete="current-password" required autoFocus />

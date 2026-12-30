@@ -4,9 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkFolderName, cleanFolderName, resolveFolder } from "../src/lib/folders";
 import { fetchReel } from "../src/lib/instagram";
-import { parseDescription, pickStreams, wholeFileUrl } from "../src/lib/instagram/browser";
-import { parseReelUrl, splitLinks } from "../src/lib/instagram/url";
-import { extractMedia } from "../src/lib/media";
+import { findPost, parseDescription, pickStreams, wholeFileUrl } from "../src/lib/instagram/browser";
+import { parseReelUrl, resolveReelUrl, splitLinks } from "../src/lib/instagram/url";
+import { extractMedia, preparePhotos } from "../src/lib/media";
 import { run } from "../src/lib/run";
 
 describe("parseReelUrl", () => {
@@ -29,6 +29,7 @@ describe("parseReelUrl", () => {
     "https://instagram.com.evil.com/reel/ABC123",
     "https://www.instagram.com@evil.com/reel/ABC123",
     "file:///reel/ABC123",
+    "https://www.instagram.com/share/reel/BAtemporary/",
   ])("rejects %s", (link) => expect(parseReelUrl(link)).toBeNull());
 });
 
@@ -56,7 +57,7 @@ describe("folders", () => {
 
 describe("fetchReel", () => {
   const ref = { shortcode: "ABC123", url: "https://www.instagram.com/reel/ABC123/" };
-  const reel = { videoPath: "v.mp4", caption: "", author: "", source: "x" };
+  const reel = { videoPath: "v.mp4", imagePaths: [], caption: "", author: "", source: "x" };
   it("stops at the first method that works", async () => {
     const second = vi.fn();
     await expect(fetchReel(ref, "", [["a", async () => reel], ["b", second]])).resolves.toBe(reel);
@@ -66,6 +67,37 @@ describe("fetchReel", () => {
     const fail = (m: string) => async () => Promise.reject(new Error(m));
     await expect(fetchReel(ref, "", [["a", fail("no")], ["b", async () => reel]])).resolves.toBe(reel);
     await expect(fetchReel(ref, "", [["a", fail("one")], ["b", fail("two")]])).rejects.toThrow(/a: one \| b: two/);
+  });
+});
+
+describe("resolveReelUrl", () => {
+  const reply = (location?: string) =>
+    vi.fn(async () => new Response(null, { status: location ? 302 : 200, headers: location ? { location } : {} }));
+  it("follows a share link to the real reel", async () => {
+    const request = reply("https://www.instagram.com/reel/REAL123/?igsh=x");
+    expect((await resolveReelUrl("https://www.instagram.com/share/reel/BAtemp/", request))?.shortcode).toBe("REAL123");
+  });
+  it("never requests anything but an Instagram share link", async () => {
+    const request = reply("https://evil.com/share/x");
+    for (const link of ["https://evil.com/share/x", "http://www.instagram.com/share/x", "https://www.instagram.com/someone/", "nonsense"])
+      expect(await resolveReelUrl(link, request)).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(await resolveReelUrl("https://www.instagram.com/share/x", request)).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("findPost", () => {
+  const photo = (name: string) => ({ image_versions2: { candidates: [{ url: `${name}-s`, width: 320 }, { url: name, width: 1440 }] } });
+  const page = (post: object) => ["not json MINE", JSON.stringify({ a: [{ code: "OTHER", ...photo("wrong") }, { deep: { post } }] })];
+  it("reads every slide of the right post at full size", () => {
+    const post = { code: "MINE", caption: { text: "Hi" }, user: { username: "me" }, carousel_media: [photo("1"), photo("2")] };
+    expect(findPost(page(post), "MINE")).toEqual({ caption: "Hi", author: "me", hasVideo: false, imageUrls: ["1", "2"] });
+  });
+  it("recognises a video, and copes with a missing post", () => {
+    expect(findPost(page({ code: "MINE", ...photo("1"), video_versions: [{}] }), "MINE")?.hasVideo).toBe(true);
+    expect(findPost(page({ code: "MINE" }), "MINE")).toBeNull();
+    expect(findPost([], "MINE")).toBeNull();
   });
 });
 
@@ -93,6 +125,20 @@ describe("browser helpers", () => {
     expect(parseDescription("something else")).toEqual({ author: "", caption: "something else" });
   });
 });
+
+it("prepares photos of any size", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "reel-test-"));
+  try {
+    const files = ["photo00", "photo01"].map((n) => path.join(dir, n));
+    for (const [i, size] of ["1441x1801", "301x200"].entries())
+      await run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `testsrc=size=${size}`, "-frames:v", "1", "-f", "mjpeg", files[i]!], 20_000);
+    const media = await preparePhotos(files, dir);
+    expect(media).toMatchObject({ durationSeconds: null, audioPath: null });
+    expect(media.framePaths).toHaveLength(2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 describe("extractMedia", () => {
   let dir: string;

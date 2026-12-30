@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { saveLinks } from "../app/actions";
 
-export function AddLink() {
+export function AddLink({ initial }: { initial?: string }) {
   const [result, action, saving] = useActionState(saveLinks, null);
   return (
     <form action={action} className="add">
@@ -13,6 +13,7 @@ export function AddLink() {
           id="links"
           name="links"
           rows={1}
+          defaultValue={initial}
           autoComplete="off"
           spellCheck={false}
           required
